@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME = "envoy-ingress-k8s"
 CONTROLLER_APP = "envoy-controller-k8s"
-CONTROLLER_CHANNEL = "latest/edge"
+CONTROLLER_CHANNEL = "1.7/edge"
 GATEWAY_CLASS_NAME = "envoy"
 GATEWAY_CONTROLLER_NAME = "gateway.envoyproxy.io/gatewayclass-controller"
 HTTP_LISTENER_NAME = "http"
