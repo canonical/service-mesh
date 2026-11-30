@@ -149,7 +149,6 @@ import logging
 import warnings
 from typing import Dict, List, Literal, Optional, Set, Type, Union
 
-import httpx
 import pydantic
 from charmed_service_mesh_helpers.models import (
     AuthorizationPolicySpec,
@@ -162,6 +161,7 @@ from charmed_service_mesh_helpers.models import (
     WorkloadSelector,
 )
 from lightkube import Client
+from lightkube.core.exceptions import ApiError
 from lightkube.models.meta_v1 import ObjectMeta
 from lightkube.resources.apps_v1 import StatefulSet
 from lightkube.resources.core_v1 import ConfigMap, Service
@@ -180,7 +180,7 @@ POLICY_RESOURCE_TYPES = {
 
 LIBID = "3f40cb7e3569454a92ac2541c5ca0a0c"  # Never change this
 LIBAPI = 0
-LIBPATCH = 19
+LIBPATCH = 21
 
 PYDEPS = [
     "lightkube",
@@ -456,6 +456,13 @@ class ServiceMeshConsumer(Object):
             return {}
         return app_data.labels
 
+    @property
+    def enabled(self) -> bool:
+        """Return if the consumer is currently in the mesh."""
+        if self._relation is None or not self._relation.app:
+            return False
+        return True
+
     def mesh_type(self) -> Optional[MeshType]:
         """Return the type of the service mesh."""
         app_data = self._get_app_data()
@@ -656,8 +663,8 @@ def reconcile_charm_labels(client: Client, app_name: str, namespace: str,  label
     patch_labels: Dict[str, Optional[str]] = dict(labels)
     try:
         config_map = client.get(ConfigMap, label_configmap_name)
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
+    except ApiError as e:
+        if e.status.code == 404:
             config_map = _init_label_configmap(client, label_configmap_name, namespace)
         else:
             raise
@@ -668,8 +675,8 @@ def reconcile_charm_labels(client: Client, app_name: str, namespace: str,  label
                 # The label was previously set. Setting it to None will delete it.
                 patch_labels[label] = None
 
-    # Do a least intrusive patch.
-    # This minimal approach eliminates the chance of 409 conflicts with other actors modifying the resources.
+    # Patch just the labels instead of the entire resource defintion.
+    # This minimal approach reduces the chance of 409 conflicts when other actors are modifying the resources.
     # Retrying here is a bad idea as we WANT to get a 409 when someone else patches OUR labels. We shouldn't mask that.
     client.patch(res=StatefulSet, name=app_name, obj={
         "spec": {"template": {"metadata": {"labels": patch_labels}}}
@@ -1161,8 +1168,8 @@ class PolicyResourceManager():
         try:
             self._krm.delete(ignore_missing=ignore_missing)
         # FIXME: this is a workaround and should be handled by the upstream krm. Issue exists: https://github.com/canonical/lightkube-extensions/issues/4
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code == 404 and ignore_missing:
+        except ApiError as e:
+            if e.status.code == 404 and ignore_missing:
                 # CRD doesn't exist, nothing to delete (only when ignore_missing=True)
                 self.log.info("CRD not found, skipping deletion")
                 return
