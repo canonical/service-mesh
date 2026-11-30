@@ -58,7 +58,7 @@ jobs:
     if: contains(fromJSON(needs.dispatch-inputs.outputs.solutions), 'istio')
     uses: ./.github/workflows/tests-istio.yaml
     with:
-      istio-channel: "dev/edge"
+      istio-channel: "1.31/edge"
       k8s-distributions: ${{ needs.dispatch-inputs.outputs.k8s-distributions }}
 
   tailscale:
