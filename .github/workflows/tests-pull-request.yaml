@@ -117,5 +117,5 @@ jobs:
     uses: ./.github/workflows/tests-tailscale.yaml
     secrets: inherit
     with:
-      tailscale-channel: "dev/edge"
+      tailscale-channel: "1.104/edge"
       k8s-distributions: '["canonical-k8s"]'

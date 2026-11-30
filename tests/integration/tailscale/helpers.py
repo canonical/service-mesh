@@ -53,7 +53,7 @@ def deploy_charm(
     terraform.init()
     env = terraform_environment(juju)
     env.update({
-        "TF_VAR_channel": os.environ.get("TAILSCALE_CHANNEL") or "dev/edge",
+        "TF_VAR_channel": os.environ.get("TAILSCALE_CHANNEL") or "1.104/edge",
         "TF_VAR_config": json.dumps(config or {}),
     })
     terraform.apply(env)

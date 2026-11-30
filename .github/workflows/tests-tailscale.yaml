@@ -14,7 +14,7 @@ on:
         default: "1.32-classic/stable"
       tailscale-channel:
         type: string
-        default: "dev/edge"
+        default: "1.104/edge"
       k8s-distributions:
         type: string
         default: '["canonical-k8s"]'
@@ -23,7 +23,7 @@ on:
       tailscale-channel:
         description: Charmhub channel for the three Tailscale charms
         type: string
-        default: "dev/edge"
+        default: "1.104/edge"
       k8s-distributions:
         description: JSON array of Kubernetes distributions
         type: string
@@ -90,7 +90,7 @@ jobs:
       - name: Run solution tests
         working-directory: tests
         env:
-          TAILSCALE_CHANNEL: ${{ inputs.tailscale-channel || 'dev/edge' }}
+          TAILSCALE_CHANNEL: ${{ inputs.tailscale-channel || '1.104/edge' }}
           TAILSCALE_CLIENT_ID: ${{ secrets.TAILSCALE_CLIENT_ID }}
           TAILSCALE_CLIENT_SECRET: ${{ secrets.TAILSCALE_CLIENT_SECRET }}
           TAILSCALE_OPERATOR_TAGS: ${{ vars.TAILSCALE_OPERATOR_TAGS }}

@@ -69,5 +69,5 @@ jobs:
       (inputs.solution == 'tailscale' || vars.RUN_TAILSCALE_SOLUTION_TESTS == 'true')
     uses: ./.github/workflows/tests-tailscale.yaml
     with:
-      tailscale-channel: "dev/edge"
+      tailscale-channel: "1.104/edge"
       k8s-distributions: ${{ needs.dispatch-inputs.outputs.k8s-distributions }}
