@@ -3,7 +3,6 @@
 # See LICENSE file for licensing details.
 import asyncio
 import logging
-from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,10 @@ METADATA = yaml.safe_load(Path("./charmcraft.yaml").read_text())
 APP_NAME = METADATA["name"]
 resources = {
     "metrics-proxy-image": METADATA["resources"]["metrics-proxy-image"]["upstream-source"],
+}
+BEACON_METADATA = yaml.safe_load(Path("../istio-beacon-k8s/charmcraft.yaml").read_text())
+beacon_resources = {
+    "metrics-proxy-image": BEACON_METADATA["resources"]["metrics-proxy-image"]["upstream-source"],
 }
 
 
@@ -45,14 +48,20 @@ async def test_build_and_deploy(ops_test: OpsTest, istio_core_charm):
 
 
 @pytest.mark.abort_on_fail
-async def test_deploy_dependencies(ops_test: OpsTest, service_mesh_tester):
+async def test_deploy_dependencies(ops_test: OpsTest, service_mesh_tester, istio_beacon_charm):
     """Deploy the required dependencies to test the auth policies from istio-k8s charm."""
     assert ops_test.model
 
     # deploy the dependency charms
     resources = {"echo-server-image": "jmalloc/echo-server:v0.3.7"}
 
-    await ops_test.model.deploy(**asdict(istio_beacon_k8s))
+    # deploy the beacon from source; the pinned libjuju cannot resolve the 26.04-based Charmhub charm
+    await ops_test.model.deploy(
+        istio_beacon_charm,
+        application_name=istio_beacon_k8s.application_name,
+        resources=beacon_resources,
+        trust=True,
+    )
     await ops_test.model.deploy(
         service_mesh_tester,
         application_name="receiver",
