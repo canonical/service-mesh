@@ -49,7 +49,7 @@ uvx tox -e tailscale
 uvx tox -e tailscale -- -k test_ingress.py
 ```
 
-The deployment default is `TAILSCALE_CHANNEL=dev/edge`; the Bookinfo applications
+The deployment default is `TAILSCALE_CHANNEL=1.104/edge`; the Bookinfo applications
 use `latest/stable`. The suite's Terraform roots reference local reusable charm
 modules, so module changes are exercised without first publishing this repository.
 The charms themselves are deployed from Charmhub, not packed from the checkout.

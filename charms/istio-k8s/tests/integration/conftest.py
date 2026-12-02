@@ -73,3 +73,11 @@ async def service_mesh_tester(ops_test: OpsTest):
     shutil.copytree(root_lib_folder, tester_lib_folder)
 
     return await ops_test.build_charm(charm_path, verbosity="debug")
+
+
+@pytest.fixture(scope="module")
+@timed_memoizer
+async def istio_beacon_charm(ops_test: OpsTest):
+    """Build the beacon from source; the pinned libjuju cannot resolve the 26.04-based Charmhub charm."""
+    charm_path = (Path(__file__).parents[3] / "istio-beacon-k8s").absolute()
+    return await ops_test.build_charm(charm_path)

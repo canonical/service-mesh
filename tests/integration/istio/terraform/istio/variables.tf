@@ -6,7 +6,7 @@ variable "model" {
 variable "channel" {
   description = "Channel to deploy istio from"
   type        = string
-  default     = "dev/edge"
+  default     = "1.31/edge"
 }
 
 variable "config" {

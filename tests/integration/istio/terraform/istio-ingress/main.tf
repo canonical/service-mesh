@@ -4,7 +4,7 @@ data "juju_model" "istio_ingress_model" {
 }
 
 module "istio_ingress" {
-  source     = "git::https://github.com/canonical/istio-ingress-k8s-operator//terraform"
+  source     = "../../../../../charms/istio-ingress-k8s/terraform"
   model_uuid = data.juju_model.istio_ingress_model.uuid
   channel    = var.channel
   config     = var.config

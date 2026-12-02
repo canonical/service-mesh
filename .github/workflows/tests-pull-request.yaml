@@ -89,7 +89,7 @@ jobs:
     if: needs.changes.outputs.istio == 'true'
     uses: ./.github/workflows/tests-istio.yaml
     with:
-      istio-channel: "dev/edge"
+      istio-channel: "1.31/edge"
       k8s-distributions: '["canonical-k8s"]'
 
   tailscale-offline:
@@ -117,5 +117,5 @@ jobs:
     uses: ./.github/workflows/tests-tailscale.yaml
     secrets: inherit
     with:
-      tailscale-channel: "dev/edge"
+      tailscale-channel: "1.104/edge"
       k8s-distributions: '["canonical-k8s"]'

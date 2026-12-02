@@ -30,7 +30,7 @@ class CharmDeploymentConfiguration:
 istio_k8s = CharmDeploymentConfiguration(
     charm="istio-k8s",
     app="istio-k8s",
-    channel="dev/edge",
+    channel="1.31/edge",
     trust=True,
     config={"platform": ""},
 )

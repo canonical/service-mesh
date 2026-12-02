@@ -56,8 +56,8 @@ def get_gateway_address(namespace: str) -> str:
 
 
 # Istio configuration
-# Version 2 doesn't work with iam so running dev for now. We can consider switching to a stable track when a new one releases.
-ISTIO_CHANNEL = os.environ.get("ISTIO_CHANNEL", "dev/edge")
+# Istio charm channel used when deploying istio-k8s, istio-beacon-k8s and istio-ingress-k8s.
+ISTIO_CHANNEL = os.environ.get("ISTIO_CHANNEL", "1.31/edge")
 
 # K8s distribution the tests are running on (set by CI). Drives per-distribution charm config.
 K8S_DISTRIBUTION = os.environ.get("K8S_DISTRIBUTION", "")

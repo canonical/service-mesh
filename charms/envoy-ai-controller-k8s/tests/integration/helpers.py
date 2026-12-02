@@ -24,7 +24,7 @@ CONTROLLER_APP = "envoy-controller-k8s"
 
 # Single channel for the whole envoy solution family; the sibling charms
 # (controller, ingress, ai-controller) are versioned as one set.
-ENVOY_CHANNEL = "latest/edge"
+ENVOY_CHANNEL = "1.7/edge"
 
 EXTENSION_SERVER_PORT = 1063
 WEBHOOK_PORT = 9443

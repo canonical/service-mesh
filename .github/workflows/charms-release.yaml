@@ -52,6 +52,7 @@ jobs:
         id: changes
         if: github.event_name != 'workflow_dispatch'
         with:
+          base: ${{ github.ref_name }}
           filters: |
             envoy-ai-controller-k8s: charms/envoy-ai-controller-k8s/**
             envoy-controller-k8s: charms/envoy-controller-k8s/**

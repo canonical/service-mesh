@@ -14,7 +14,7 @@ data "juju_model" "istio_model" {
 }
 
 module "istio" {
-  source = "git::https://github.com/canonical/istio-k8s-operator//terraform"
+  source = "../../../../../charms/istio-k8s/terraform"
 
   model_uuid = data.juju_model.istio_model.uuid
   channel    = var.channel

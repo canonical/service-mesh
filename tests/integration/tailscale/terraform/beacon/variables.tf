@@ -12,7 +12,7 @@ variable "app_name" {
 variable "channel" {
   description = "Channel to deploy the charm from"
   type        = string
-  default     = "dev/edge"
+  default     = "1.104/edge"
 }
 
 variable "revision" {
