@@ -32,7 +32,7 @@ from tests.integration.helpers import (
 WEB1, DETAILS1 = "web1", "details1"
 WEB2, DETAILS2 = "web2", "details2"
 
-MANAGE_GATEWAY_API_CRDS = "manage-gateway-api-crds"
+MANAGE_GATEWAY_API_CRDS = "experimental-manage-gateway-api-crds"
 
 
 def _related(juju: Juju, app: str, endpoint: str, other: str) -> bool:
@@ -42,9 +42,12 @@ def _related(juju: Juju, app: str, endpoint: str, other: str) -> bool:
     return any(relation.related_app == other for relation in relations)
 
 
-@when("the envoy-controller-k8s charm is deployed with trust and manage-gateway-api-crds disabled")
+@when(
+    "the envoy-controller-k8s charm is deployed with trust and "
+    "experimental-manage-gateway-api-crds disabled"
+)
 def deployed_with_manage_crds_disabled(juju: Juju, charm: Path, resources: dict) -> None:
-    """Deploy the charm with trust and manage-gateway-api-crds=false.
+    """Deploy the charm with trust and experimental-manage-gateway-api-crds=false.
 
     The shorter update-status interval matters for the next scenario: once an
     external provider installs the Gateway API CRDs, nothing else pokes this

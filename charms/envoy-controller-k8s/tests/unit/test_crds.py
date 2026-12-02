@@ -32,7 +32,7 @@ def test_reconcile_halts_until_crds_established(ctx, krm_mocks):
 
 def test_gateway_api_crds_skipped_when_externally_managed(ctx, krm_mocks):
     # GIVEN another charm (e.g. istio-k8s) provides the Gateway API CRDs
-    state = make_state(config={"manage-gateway-api-crds": False})
+    state = make_state(config={"experimental-manage-gateway-api-crds": False})
     # WHEN the charm reconciles
     ctx.run(ctx.on.config_changed(), state)
     # THEN the charm never even constructs the Gateway API CRD manager...
