@@ -14,6 +14,7 @@ pytest_plugins = [
     "tests.integration.steps.common_steps",
     "tests.integration.steps.crds_steps",
     "tests.integration.steps.controllers_steps",
+    "tests.integration.steps.coexistence_steps",
     "tests.integration.steps.scaling_steps",
     "tests.integration.steps.otlp_steps",
     "tests.integration.steps.grafana_steps",
