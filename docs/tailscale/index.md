@@ -14,26 +14,12 @@ For Platform Engineers and DevOps teams, Charmed Service Mesh provides a turn-ke
 :hidden:
 :maxdepth: 2
 
-Istio </istio/index>
-Envoy </envoy/index>
 Tailscale </tailscale/index>
 ```
 
 ## In this documentation
 
-````{grid} 1 1 3 3
-
-  ```{grid-item-card} Istio
-      :link: /istio/index
-      :link-type: doc
-  **Charmed Istio ambient** - mutual TLS, authorization, and observability for your microservices.
-  ```
-
-  ```{grid-item-card} Envoy
-      :link: /envoy/index
-      :link-type: doc
-  **Charmed Envoy** - documentation under development.
-  ```
+````{grid} 1 1 1 1
 
   ```{grid-item-card} Tailscale
       :link: /tailscale/index

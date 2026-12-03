@@ -174,7 +174,7 @@ rediraffe_dir_only = True
 # <first sentence of home page>".
 llms_txt_description = textwrap.dedent(
     """\
-    This is the documentation for the Istio, Tailscale and Envoy charms.
+    This is the documentation for the Tailscale charms.
     """
 )
 
@@ -264,8 +264,8 @@ napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 
 # sphinx-autoapi configuration for canonical_service_mesh API reference
-autoapi_dirs = ["../canonical_service_mesh/src/canonical_service_mesh"]
-autoapi_root = "istio/reference/canonical_service_mesh"
+autoapi_dirs = ["../../canonical_service_mesh/src/canonical_service_mesh"]
+autoapi_root = "tailscale/reference/canonical_service_mesh"
 autoapi_type = "python"
 autoapi_options = [
     "members",
