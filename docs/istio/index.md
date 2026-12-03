@@ -1,8 +1,4 @@
-<!-- vale off -->
-
-# Charmed service mesh
-
-<!-- vale on -->
+# Charmed Istio ambient
 
 A service mesh manages communication between microservices, offering traffic control, security, and observability without changing application code. However, it can be complex to operate.
 
@@ -10,23 +6,51 @@ Charmed Service Mesh uses Juju to automate and simplify service mesh setup and m
 
 For Platform Engineers and DevOps teams, Charmed Service Mesh provides a turn-key, out-of-the-box solution for improved microservice communication, security, and observability.
 
+Charmed Istio ambient is an opinionated deployment of Istio's [Ambient Mode](https://istio.io/latest/docs/ambient/overview/) using [Juju](http://juju.is/). It gives you mutual TLS, fine-grained authorization, and traffic observability across your microservices without modifying your applications.
+
 ```{toctree}
 :hidden:
 :maxdepth: 2
 
-Istio </istio/index>
+Tutorial <tutorial/index>
+How-to guides <how-to/index>
+Explanation <explanation/index>
+Reference <reference/index>
 ```
 
-## In this documentation
+## In this section
 
-````{grid} 1 1 1 1
+````{grid} 1 1 2 2
 
-  ```{grid-item-card} Istio
-      :link: /istio/index
+  ```{grid-item-card} Tutorial
+      :link: tutorial/index
       :link-type: doc
-  **Charmed Istio ambient** - mutual TLS, authorization, and observability for your microservices.
+  **Get started** - a hands-on introduction to Charmed Istio ambient.
   ```
 
+  ```{grid-item-card} How-to guides
+      :link: how-to/index
+      :link-type: doc
+  **Step-by-step guides** - learn key operations and customization.
+  ```
+
+````
+
+````{grid} 1 1 2 2
+
+   ```{grid-item-card} Explanation
+      :link: explanation/index
+      :link-type: doc
+
+   **Discussion and clarification** of key topics and concepts
+   ```
+
+   ```{grid-item-card} Reference
+      :link: reference/index
+      :link-type: doc
+
+      **Technical information** - specifications, APIs, architecture
+   ```
 ````
 
 ## Project and community

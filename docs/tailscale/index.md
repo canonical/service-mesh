@@ -1,33 +1,16 @@
-<!-- vale off -->
+# Charmed Tailscale
 
-# Charmed service mesh
-
-<!-- vale on -->
-
-A service mesh manages communication between microservices, offering traffic control, security, and observability without changing application code. However, it can be complex to operate.
-
-Charmed Service Mesh uses Juju to automate and simplify service mesh setup and management. By leveraging charms and relations, it streamlines tasks like authorization, on-boarding Kubernetes apps, and traffic routing, making service mesh technology more accessible and reducing operational overhead.
-
-For Platform Engineers and DevOps teams, Charmed Service Mesh provides a turn-key, out-of-the-box solution for improved microservice communication, security, and observability.
+Documentation for Charmed Tailscale is under development.
 
 ```{toctree}
 :hidden:
 :maxdepth: 2
 
-Tailscale </tailscale/index>
+Tutorial <tutorial/index>
+How-to guides <how-to/index>
+Explanation <explanation/index>
+Reference <reference/index>
 ```
-
-## In this documentation
-
-````{grid} 1 1 1 1
-
-  ```{grid-item-card} Tailscale
-      :link: /tailscale/index
-      :link-type: doc
-  **Charmed Tailscale** - documentation under development.
-  ```
-
-````
 
 ## Project and community
 
