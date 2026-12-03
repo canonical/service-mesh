@@ -1,0 +1,31 @@
+# Environment
+#*env*/
+.venv/
+.sphinx/venv/
+
+# Sphinx
+_dev/warnings.txt
+_dev/.wordlist.dic
+_dev/.doctrees/
+_dev/update/
+_dev/node_modules/
+
+# Vale
+_dev/styles/*
+_dev/vale.ini
+
+# Build outputs
+_build
+
+# sphinx-autoapi output, regenerated from canonical_service_mesh on every build
+# (see autoapi_root / autoapi_keep_files in conf.py). Never read as input.
+istio/reference/canonical_service_mesh/
+
+# Node.js
+package*.json
+
+# Unrelated cache and config files
+.DS_Store
+__pycache__
+.idea/
+.vscode/
