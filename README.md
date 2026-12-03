@@ -9,17 +9,37 @@ See the full documentation: https://canonical-service-mesh-documentation.readthe
 
 This section outlines the structure of this repository, and some key files.
 
+### `charms/`
+
+The charms that make up Charmed Service Mesh (Istio, Envoy, Kiali, Tailscale and supporting charms), one per subdirectory.
+
+### `rocks/`
+
+The OCI images (rocks) used by the charms.
+
+### `canonical_service_mesh/`
+
+A shared Python library used by the charms and their interface libraries.
+
+### `tests/`
+
+Cross-charm integration tests.
+
 ### `docs/`
 
-This directory contains the documentation for the starter pack itself.
+The Charmed Service Mesh documentation, built with [Sphinx].
 
 To view it in your browser, navigate to this directory and type `make run`.
 
 ### `.github/workflows/`
 
-This directory contains files used for documentation build checks via GitHub's CI.
+The GitHub Actions workflows for this repository, grouped by prefix:
 
-The file `test-starter-pack.yml` tests the functionality of the starter pack project.
+- `charms-*`: pull request checks, quality gates, library updates, releases and promotions for the charms.
+- `rocks-*`: building, updating and publishing the rocks.
+- `package-*`: CI and releases for the `canonical_service_mesh` package.
+- `tests-*`: integration test suites, run on pull requests and on a schedule.
+- `docs-ci.yaml`: documentation build and checks.
 
 <!--Links-->
 
