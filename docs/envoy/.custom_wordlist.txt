@@ -16,6 +16,7 @@ customizable
 databag
 Diátaxis
 docstrings?
+dev
 dvipng
 fonts
 freefont
