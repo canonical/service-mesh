@@ -174,7 +174,7 @@ rediraffe_dir_only = True
 # <first sentence of home page>".
 llms_txt_description = textwrap.dedent(
     """\
-    This is the documentation for the Istio, Tailscale and Envoy charms.
+    This is the documentation for the Envoy charms.
     """
 )
 
@@ -227,7 +227,6 @@ myst_heading_anchors = 3
 # Custom Sphinx extensions; see
 # https://www.sphinx-doc.org/en/master/usage/extensions/index.html
 extensions = [
-    "autoapi.extension",
     "canonical_sphinx",
     "notfound.extension",
     "sphinx_design",
@@ -249,36 +248,9 @@ extensions = [
     "sphinxcontrib.cairosvgconverter",
     "sphinx_last_updated_by_git",
     "sphinx.ext.intersphinx",
-    "sphinx.ext.napoleon",
     "sphinx_sitemap",
 ]
 
-
-# The canonical_service_mesh docstrings are Google-style ("Args:", "Returns:",
-# "Raises:"). Without napoleon these are emitted into the generated API
-# reference as raw text, which renders them as blockquotes and makes any
-# wrapped argument description an "Unexpected indentation" error.
-# sphinx-autoapi emits the 'autodoc-process-docstring' event that napoleon
-# hooks into, so enabling it converts them into real field lists.
-napoleon_google_docstring = True
-napoleon_numpy_docstring = False
-
-# sphinx-autoapi configuration for canonical_service_mesh API reference
-autoapi_dirs = ["../canonical_service_mesh/src/canonical_service_mesh"]
-autoapi_root = "istio/reference/canonical_service_mesh"
-autoapi_type = "python"
-autoapi_options = [
-    "members",
-    "undoc-members",
-    "show-inheritance",
-    "show-module-summary",
-    "imported-members",
-]
-autoapi_ignore = ["*/_version*"]
-autoapi_keep_files = True
-autoapi_add_toctree_entry = False
-autoapi_python_class_content = "both"
-autoapi_member_order = "groupwise"
 
 # Excludes files or directories from processing
 exclude_patterns = [
