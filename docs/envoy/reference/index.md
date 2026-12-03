@@ -6,5 +6,4 @@ These documents provide reference information for Charmed Envoy.
 :maxdepth: 1
 
 envoy-components
-canonical_service_mesh/canonical_service_mesh/index
 ```

@@ -34,4 +34,3 @@ vale~=3.13
 
 # Repo specific dependencies
 sphinxcontrib-mermaid
-sphinx-autoapi
