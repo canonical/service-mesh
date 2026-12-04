@@ -4,12 +4,20 @@
 """Live-cluster helpers for the envoy-controller-k8s integration tests."""
 
 import logging
+import time
+from typing import Callable, Optional
 
+import requests
 import yaml
 from jubilant import Juju
 from lightkube import ApiError, Client
 from lightkube.generic_resource import create_namespaced_resource
+from lightkube.resources.admissionregistration_v1 import (
+    ValidatingAdmissionPolicy,
+    ValidatingAdmissionPolicyBinding,
+)
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
+from lightkube.resources.rbac_authorization_v1 import ClusterRoleBinding
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +35,27 @@ GATEWAY_API_CRDS = (
     "referencegrants.gateway.networking.k8s.io",
     "backendtlspolicies.gateway.networking.k8s.io",
 )
+
+# Value of the "kubernetes-resource-handler-scope" label the charm stamps on the
+# Gateway API CRDs it manages (GATEWAY_API_SCOPE in src/charm.py).
+ENVOY_CRD_SCOPE = "gateway-api-crds"
+# Every Gateway API CRD name ends with the API group; matches both this charm's
+# bundle and istio-k8s's larger one.
+GATEWAY_API_GROUP_SUFFIX = ".gateway.networking.k8s.io"
+# ValidatingAdmissionPolicy (+Binding) istio-k8s installs alongside its Gateway
+# API CRDs; it rejects CRD bundles older than v1.5.0, including the charm's.
+SAFE_UPGRADES_POLICY = "safe-upgrades.gateway.networking.k8s.io"
+# Scope label value istio-k8s stamps on the cluster-scoped resources it manages.
+ISTIO_CONTROL_PLANE_SCOPE = "control-plane"
+
+# External charms the coexistence scenario deploys from Charmhub.
+ISTIO_APP = "istio-k8s"
+ISTIO_INGRESS_APP = "istio-ingress-k8s"
+ENVOY_INGRESS_APP = "envoy-ingress-k8s"
+ENVOY_INGRESS_CHANNEL = "1.7/edge"
+PRODUCTPAGE_CHARM = "bookinfo-productpage-k8s"
+DETAILS_CHARM = "bookinfo-details-k8s"
+BOOKINFO_CHANNEL = "latest/stable"
 
 EnvoyProxy = create_namespaced_resource(
     "gateway.envoyproxy.io", "v1alpha1", "EnvoyProxy", "envoyproxies"
@@ -93,3 +122,128 @@ def published_app_data(juju: Juju, publisher: str, peer: str) -> dict:
         if any(u.split("/")[0] == publisher for u in units):
             return rel.get("application-data", {})
     return {}
+
+
+def crd_labels(name: str) -> dict:
+    """Return the labels of CustomResourceDefinition ``name``."""
+    crd = Client().get(CustomResourceDefinition, name=name)
+    return crd.metadata.labels or {}
+
+
+def pebble_services(juju: Juju, unit: str, container: str) -> list:
+    """Return the service names defined in a workload container's Pebble plan."""
+    out = juju.cli("exec", "--unit", unit, "--", _pebble(container, "services"))
+    return [
+        line.split()[0]
+        for line in out.splitlines()
+        if line.split() and not line.startswith("Service")
+    ]
+
+
+def _gateway_api_crds_present(client: Client) -> bool:
+    """Return True if any gateway.networking.k8s.io CRD is still on the cluster."""
+    return any(
+        crd.metadata.name.endswith(GATEWAY_API_GROUP_SUFFIX)
+        for crd in client.list(CustomResourceDefinition)
+    )
+
+
+def _safe_upgrades_policy_present(client: Client) -> bool:
+    """Return True if istio-k8s's safe-upgrades admission policy is still installed."""
+    for policy in (ValidatingAdmissionPolicy, ValidatingAdmissionPolicyBinding):
+        try:
+            client.get(policy, name=SAFE_UPGRADES_POLICY)
+            return True
+        except ApiError as e:
+            if e.status.code != 404:
+                raise
+    return False
+
+
+def purge_gateway_api_crds(timeout: int = 300) -> None:
+    """Delete every Gateway API CRD and istio-k8s's safe-upgrades admission policy.
+
+    Gateway API CRDs are cluster-scoped and survive the forced model teardown
+    pytest-jubilant performs (remove hooks never run), and istio-k8s's admission
+    policy rejects the older CRD bundle this charm ships. The coexistence module
+    calls this before it runs — the deferred-startup scenario needs the CRDs
+    absent — and after it runs, so sibling modules can deploy the charm with
+    its default (CRD-managing) config.
+    """
+    client = Client()
+    for crd in client.list(CustomResourceDefinition):
+        if crd.metadata.name.endswith(GATEWAY_API_GROUP_SUFFIX):
+            client.delete(CustomResourceDefinition, name=crd.metadata.name)
+    for policy in (ValidatingAdmissionPolicy, ValidatingAdmissionPolicyBinding):
+        try:
+            client.delete(policy, name=SAFE_UPGRADES_POLICY)
+        except ApiError as e:
+            if e.status.code != 404:
+                raise
+    # CRD deletion is asynchronous — finalizers wait for custom resources to go.
+    # Wait for full removal so a later bundle apply cannot race a deletion.
+    deadline = time.monotonic() + timeout
+    while True:
+        if not _gateway_api_crds_present(client) and not _safe_upgrades_policy_present(client):
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Gateway API CRDs or safe-upgrades policy still present")
+        time.sleep(5)
+
+
+def purge_istio_cni_claim() -> None:
+    """Delete the istio-cni ClusterRoleBinding if it was created by an istio-k8s charm.
+
+    The binding is cluster-scoped and survives the forced model teardown, and a
+    later istio-k8s deployment in a fresh model refuses to adopt a claim
+    labelled for another installation. Only bindings recognisably created by
+    the charm (its resource-handler scope label) are removed; anything else is
+    left untouched.
+    """
+    client = Client()
+    try:
+        binding = client.get(ClusterRoleBinding, name="istio-cni")
+    except ApiError as e:
+        if e.status.code == 404:
+            return
+        raise
+    labels = binding.metadata.labels or {}
+    if labels.get("kubernetes-resource-handler-scope") == ISTIO_CONTROL_PLANE_SCOPE:
+        client.delete(ClusterRoleBinding, name="istio-cni")
+
+
+def wait_until(
+    predicate: Callable,
+    timeout: float,
+    interval: float = 5.0,
+    description: str = "condition",
+):
+    """Poll ``predicate`` until it returns a truthy result and return that result.
+
+    Raises TimeoutError if ``timeout`` seconds elapse first.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        result = predicate()
+        if result:
+            return result
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"timed out after {timeout}s waiting for {description}")
+        time.sleep(interval)
+
+
+def published_ingress_url(juju: Juju, provider: str, requirer: str) -> Optional[str]:
+    """Return the URL ``provider`` published to ``requirer`` on the ingress relation."""
+    data = published_app_data(juju, publisher=provider, peer=requirer)
+    if "ingress" not in data:
+        return None
+    return yaml.safe_load(data["ingress"]).get("url")
+
+
+def http_get_ok(url: str, timeout: int = 30) -> bool:
+    """Return True if a GET to ``url`` returns HTTP 200."""
+    try:
+        return requests.get(url, timeout=timeout).status_code == 200
+    except requests.RequestException as e:
+        logger.warning("HTTP GET %s failed: %s", url, e)
+        return False

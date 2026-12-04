@@ -320,6 +320,7 @@ dev = [
     { name = "pytest-bdd" },
     { name = "pytest-jubilant" },
     { name = "pytest-mock" },
+    { name = "requests" },
     { name = "ruff" },
 ]
 
@@ -340,6 +341,7 @@ requires-dist = [
     { name = "pytest-bdd", marker = "extra == 'dev'" },
     { name = "pytest-jubilant", marker = "extra == 'dev'", specifier = "<2" },
     { name = "pytest-mock", marker = "extra == 'dev'" },
+    { name = "requests", marker = "extra == 'dev'" },
     { name = "ruff", marker = "extra == 'dev'" },
 ]
 provides-extras = ["dev"]
