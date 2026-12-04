@@ -6,7 +6,6 @@
 """Istio Beacon Charm."""
 
 import logging
-import time
 from typing import Dict, List
 
 import ops
@@ -37,6 +36,7 @@ from canonical_service_mesh.utils.istio import (
     POLICY_RESOURCE_TYPES,
     label_configmap_name_template,
     reconcile_charm_labels,
+    build_policy_resources_istio,
 )
 from charmlibs.interfaces.service_mesh import (
     MeshPolicy,
@@ -59,7 +59,7 @@ from lightkube.resources.apps_v1 import Deployment
 from lightkube.resources.autoscaling_v2 import HorizontalPodAutoscaler
 from lightkube.resources.core_v1 import Namespace
 from ops import tracing
-from ops.model import ActiveStatus, MaintenanceStatus
+from ops.model import ActiveStatus, WaitingStatus
 from ops.pebble import ChangeError, Layer
 
 logger = logging.getLogger(__name__)
@@ -159,6 +159,11 @@ class IstioBeaconCharm(ops.CharmBase):
         self.framework.observe(self.on[PEERS_RELATION].relation_changed, self._on_peers_changed)
         self.framework.observe(self.on[PEERS_RELATION].relation_departed, self._on_peers_changed)
 
+        # Periodic re-check: completes reconciliation once Istio/the waypoint becomes available,
+        # even when no relation or config event ever fires for this charm again.
+        self.framework.observe(self.on.update_status, self._on_update_status)
+        self.framework.observe(self.on.collect_unit_status, self._on_collect_status)
+
     def _setup_proxy_pebble_service(self):
         """Define and start the metrics broadcast proxy Pebble service."""
         proxy_container = self.unit.get_container("metrics-proxy")
@@ -206,6 +211,37 @@ class IstioBeaconCharm(ops.CharmBase):
     def _on_peers_changed(self, _):
         """Event handler for peer topology changes."""
         self._sync_all_resources()
+
+    def _on_update_status(self, _):
+        """Event handler for update_status.
+
+        Re-runs reconciliation; this is the only recovery path when Istio is deployed after
+        this charm (no event of ours fires then). Status reporting is left to _on_collect_status.
+        """
+        self._sync_all_resources()
+
+    def _on_collect_status(self, event: ops.CollectStatusEvent):
+        """Evaluate readiness and add the unit status.
+
+        This is the single status authority for the charm: _sync_all_resources reconciles
+        but never sets unit status, and the framework re-runs this hook on its
+        collect-status interval. Each check returns after adding its status so the check
+        order encodes priority (ops would otherwise pick by its own ladder, e.g.
+        Maintenance > Waiting, masking the specific reason).
+        """
+        if not self.unit.is_leader():
+            event.add_status(ActiveStatus("Backup unit; standing by for leader takeover"))
+            return
+        if not self._is_waypoint_deployment_ready():
+            event.add_status(WaitingStatus("Waiting for the waypoint deployment to be ready"))
+            return
+        if not self._is_metrics_proxy_ready():
+            event.add_status(WaitingStatus("Waiting for the metrics proxy service"))
+            return
+        if not self._are_authorization_policies_reconciled():
+            event.add_status(WaitingStatus("Waiting for authorization policies to be reconciled"))
+            return
+        event.add_status(ActiveStatus())
 
     def _on_remove(self, _):
         """Event handler for remove.
@@ -275,63 +311,120 @@ class IstioBeaconCharm(ops.CharmBase):
         )
 
     def _is_waypoint_deployment_ready(self) -> bool:
-        """Check if the deployment is ready after 10 attempts."""
-        timeout = int(self.config["ready-timeout"])
-        check_interval = 10
-        attempts = timeout // check_interval
+        """Return True if the waypoint Deployment exists and all its replicas are ready.
 
-        for _ in range(attempts):
-            try:
-                deployment = self.lightkube_client.get(
-                    Deployment,
-                    name=self._waypoint_name,
-                    namespace=self.model.name,
-                )
-                if (
-                    deployment.status
-                    and deployment.status.readyReplicas == deployment.status.replicas
-                ):
-                    return True
-                logger.info("Deployment not ready, retrying...")
-            except ApiError:
-                logger.info("Deployment not found, retrying...")
-
-            time.sleep(check_interval)
-
-        return False
-
-    def _is_waypoint_ready(self) -> bool:
-        if not self._is_waypoint_deployment_ready():
+        Single non-blocking check; the collect-status and update-status hooks re-evaluate it
+        periodically instead of sleeping inside a hook.
+        """
+        try:
+            deployment = self.lightkube_client.get(
+                Deployment,
+                name=self._waypoint_name,
+                namespace=self.model.name,
+            )
+        except ApiError:
+            logger.info("Waypoint deployment not found; is Istio installed?")
             return False
-        return True
+        status = deployment.status
+        return (
+            status is not None
+            and status.replicas is not None
+            and status.readyReplicas == status.replicas
+        )
+
+    def _is_metrics_proxy_ready(self) -> bool:
+        """Return True if the metrics-proxy container is up with its service in the Pebble plan."""
+        container = self.unit.get_container("metrics-proxy")
+        if not container.can_connect():
+            return False
+        return "metrics-proxy" in container.get_plan().services
+
+    def _are_authorization_policies_reconciled(self) -> bool:
+        """Return True if the deployed AuthorizationPolicies match the set we should manage.
+
+        Compares policy names, not specs: name drift is caught, in-place spec edits are not
+        (the next update-status rewrites specs anyway). Policies are listed across all
+        namespaces because cross-model-relation policies target the remote model's namespace.
+        """
+        expected_names = self._expected_authorization_policy_names()
+        try:
+            deployed_names = self._get_deployed_authorization_policy_names()
+        except ApiError as e:
+            if e.status.code != 404:
+                raise
+            # AuthorizationPolicy CRD absent (Istio not installed): definitely not reconciled.
+            return False
+        return deployed_names == expected_names
+
+    def _get_deployed_authorization_policy_names(self) -> set:
+        """Return the names of the AuthorizationPolicies this charm has deployed.
+
+        Lists across both label scopes the resource managers apply, across all
+        namespaces because cross-model-relation policies target the remote
+        model's namespace.
+        """
+        deployed_names = set()
+        for scope in (AUTHORIZATION_POLICY_LABEL, MODELOPERATOR_POLICY_LABEL):
+            labels = create_charm_default_labels(self.app.name, self.model.name, scope=scope)
+            deployed_names.update(
+                policy.metadata.name  # pyright: ignore[reportOptionalMemberAccess]
+                for policy in self.lightkube_client.list(
+                    AuthorizationPolicy, namespace="*", labels=labels
+                )
+            )
+        return deployed_names
+
+    def _expected_authorization_policy_names(self) -> set:
+        """Return the names of the AuthorizationPolicies _sync_authorization_policies would deploy."""
+        expected_names = set()
+        if self.config["manage-authorization-policies"]:
+            built = build_policy_resources_istio(
+                self.app.name, self.model.name, self._collect_mesh_policies()
+            )
+            expected_names.update(
+                policy.metadata.name  # pyright: ignore[reportOptionalMemberAccess]
+                for policy in built
+                if policy is not None
+            )
+            if self.config["model-on-mesh"]:
+                # The modeloperator policy constructed in _sync_authorization_policies.
+                expected_names.add(
+                    f"{self.app.name}-{self.model.name}-policy-all-sources-modeloperator"
+                )
+        return expected_names
 
     def _sync_all_resources(self):
         """Reconcile all resources including gateway, horizontal pod autoscaler, and authorization policies.
 
         This:
         * Adds this beacon charm to the mesh by applying the required labels on the application resources
-        * Reconicles HPA and gateway resources to set the gateway replica count to be the same as the unit scale
+        * Reconciles HPA and gateway resources to set the gateway replica count to be the same as the unit scale
         * Sets up the metrics proxy service
         * Builds and reconciles the authorization policies
+
+        Sets no unit status: readiness is evaluated and reported by _on_collect_status.
         """
         if not self.unit.is_leader():
-            self.unit.status = ActiveStatus("Backup unit; standing by for leader takeover")
             return
 
-        self.unit.status = MaintenanceStatus("Validating waypoint readiness")
-        self._sync_waypoint_resources()
-        if not self._is_waypoint_ready():
-            raise RuntimeError("Waypoint's k8s deployment not ready, is istio properly installed?")
+        try:
+            self._sync_waypoint_resources()
+        except ApiError as e:
+            if e.status.code != 404:
+                raise
+            # Gateway API CRDs are absent: Istio is not installed yet. _on_collect_status
+            # reports waiting because the waypoint Deployment cannot exist.
+            logger.info(
+                "Unable to apply waypoint resources (Istio not installed yet?); skipping reconciliation"
+            )
+            return
+        if not self._is_waypoint_deployment_ready():
+            logger.info("Waypoint deployment not ready; skipping the rest of the reconciliation")
+            return
 
-        self.unit.status = MaintenanceStatus("Updating this charm's labels to ensure it is on the mesh")
         self._put_charm_on_mesh()
-
         self._setup_proxy_pebble_service()
-
-        self.unit.status = MaintenanceStatus("Updating AuthorizationPolicies")
         self._sync_authorization_policies()
-
-        self.unit.status = ActiveStatus()
 
     def _collect_mesh_policies(self) -> List[MeshPolicy]:
         """Return all the mesh policies that we need to create AuthorizationPolicies for.

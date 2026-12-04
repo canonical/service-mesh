@@ -23,7 +23,7 @@ UNIT = f"{APP_NAME}/0"
 @pytest.mark.setup
 @pytest.mark.abort_on_fail
 def test_deploy_beacon_without_istio(juju: Juju, istio_beacon_charm, istio_beacon_resources):
-    """Deploy the beacon without Istio: it must settle in error without enrolling itself on the mesh."""
+    """Deploy the beacon without Istio: it must settle in waiting without enrolling itself on the mesh."""
     juju.deploy(
         istio_beacon_charm,
         app=APP_NAME,
@@ -31,7 +31,7 @@ def test_deploy_beacon_without_istio(juju: Juju, istio_beacon_charm, istio_beaco
         trust=True,
     )
     juju.wait(
-        lambda s: s.apps[APP_NAME].units[UNIT].workload_status.current == "error",
+        lambda s: s.apps[APP_NAME].units[UNIT].workload_status.current == "waiting",
         timeout=15 * 60,
         delay=10,
         successes=1,
@@ -55,9 +55,6 @@ def test_beacon_recovers_after_istio_deployed(juju: Juju, istio_juju: Juju):
     """Deploy Istio after the beacon and wait for the beacon to recover to active/idle."""
     # Requesting the istio_juju fixture deploys istio-k8s now, after the beacon has
     # settled; the fixture itself waits for istio-k8s to reach active/idle.
-    # Recovery relies on Juju's automatic retry of the failed config-changed hook (backoff
-    # tops out at 5 minutes), so this requires automatically-retry-hooks=true — Juju's
-    # default, but concierge presets disable it.
     juju.wait(
         lambda s: all_active(s, APP_NAME) and all_agents_idle(s, APP_NAME),
         timeout=15 * 60,

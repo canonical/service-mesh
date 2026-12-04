@@ -313,6 +313,7 @@ def test_charm_creates_authorization_policies_on_relation_changed(
             relations=[service_mesh_relation],
             leader=True,
             config={"manage-authorization-policies": create_authorization_policies},
+            containers=[scenario.Container("metrics-proxy", can_connect=True)],
         ),
     )
 
