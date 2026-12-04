@@ -40,6 +40,9 @@ def test_deploy_beacon_without_istio(juju: Juju, istio_beacon_charm, istio_beaco
     assert unit.juju_status.current != "lost", "beacon agent lost before Istio is deployed"
 
     sts = Client().get(StatefulSet, name=APP_NAME, namespace=juju.model)
+    assert sts.spec is not None and sts.spec.template.metadata is not None, (
+        "beacon StatefulSet is missing its pod template metadata"
+    )
     labels = sts.spec.template.metadata.labels or {}
     assert "istio.io/dataplane-mode" not in labels, (
         "beacon enrolled itself on the mesh before the waypoint exists"
