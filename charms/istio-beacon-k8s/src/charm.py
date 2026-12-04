@@ -318,13 +318,13 @@ class IstioBeaconCharm(ops.CharmBase):
             self.unit.status = ActiveStatus("Backup unit; standing by for leader takeover")
             return
 
-        self.unit.status = MaintenanceStatus("Updating this charm's labels to ensure it is on the mesh")
-        self._put_charm_on_mesh()
-
         self.unit.status = MaintenanceStatus("Validating waypoint readiness")
         self._sync_waypoint_resources()
         if not self._is_waypoint_ready():
             raise RuntimeError("Waypoint's k8s deployment not ready, is istio properly installed?")
+
+        self.unit.status = MaintenanceStatus("Updating this charm's labels to ensure it is on the mesh")
+        self._put_charm_on_mesh()
 
         self._setup_proxy_pebble_service()
 
