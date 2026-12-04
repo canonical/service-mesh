@@ -80,6 +80,17 @@ WAYPOINT_RESOURCE_TYPES = {
     HorizontalPodAutoscaler,
 }
 
+# Unit status messages reported by the collect-status hook.
+STANDBY_STATUS_MESSAGE = "Backup unit; standing by for leader takeover"
+WAITING_WAYPOINT_STATUS_MESSAGE = "Waiting for the waypoint deployment to be ready"
+WAITING_METRICS_PROXY_STATUS_MESSAGE = "Waiting for the metrics proxy service"
+WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Waiting for authorization policies to be reconciled"
+
+# Log messages for reconciliation steps skipped while Istio is missing or not yet ready.
+WAYPOINT_MISSING_LOG_MESSAGE = "Waypoint deployment not found; is Istio installed?"
+WAYPOINT_APPLY_SKIPPED_LOG_MESSAGE = "Unable to apply waypoint resources (Istio not installed yet?); skipping reconciliation"
+WAYPOINT_NOT_READY_LOG_MESSAGE = "Waypoint deployment not ready; skipping the rest of the reconciliation"
+
 PEERS_RELATION = "peers"
 
 
@@ -230,16 +241,16 @@ class IstioBeaconCharm(ops.CharmBase):
         Maintenance > Waiting, masking the specific reason).
         """
         if not self.unit.is_leader():
-            event.add_status(ActiveStatus("Backup unit; standing by for leader takeover"))
+            event.add_status(ActiveStatus(STANDBY_STATUS_MESSAGE))
             return
         if not self._is_waypoint_deployment_ready():
-            event.add_status(WaitingStatus("Waiting for the waypoint deployment to be ready"))
+            event.add_status(WaitingStatus(WAITING_WAYPOINT_STATUS_MESSAGE))
             return
         if not self._is_metrics_proxy_ready():
-            event.add_status(WaitingStatus("Waiting for the metrics proxy service"))
+            event.add_status(WaitingStatus(WAITING_METRICS_PROXY_STATUS_MESSAGE))
             return
         if not self._are_authorization_policies_reconciled():
-            event.add_status(WaitingStatus("Waiting for authorization policies to be reconciled"))
+            event.add_status(WaitingStatus(WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE))
             return
         event.add_status(ActiveStatus())
 
@@ -323,7 +334,7 @@ class IstioBeaconCharm(ops.CharmBase):
                 namespace=self.model.name,
             )
         except ApiError:
-            logger.info("Waypoint deployment not found; is Istio installed?")
+            logger.info(WAYPOINT_MISSING_LOG_MESSAGE)
             return False
         status = deployment.status
         return (
@@ -414,12 +425,10 @@ class IstioBeaconCharm(ops.CharmBase):
                 raise
             # Gateway API CRDs are absent: Istio is not installed yet. _on_collect_status
             # reports waiting because the waypoint Deployment cannot exist.
-            logger.info(
-                "Unable to apply waypoint resources (Istio not installed yet?); skipping reconciliation"
-            )
+            logger.info(WAYPOINT_APPLY_SKIPPED_LOG_MESSAGE)
             return
         if not self._is_waypoint_deployment_ready():
-            logger.info("Waypoint deployment not ready; skipping the rest of the reconciliation")
+            logger.info(WAYPOINT_NOT_READY_LOG_MESSAGE)
             return
 
         self._put_charm_on_mesh()
