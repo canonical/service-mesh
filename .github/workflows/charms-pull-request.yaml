@@ -30,6 +30,7 @@ jobs:
             envoy-ai-controller-k8s: charms/envoy-ai-controller-k8s/**
             envoy-controller-k8s: charms/envoy-controller-k8s/**
             envoy-ingress-k8s: charms/envoy-ingress-k8s/**
+            envoy-tunnel-k8s: charms/envoy-tunnel-k8s/**
             istio-beacon-k8s: charms/istio-beacon-k8s/**
             istio-ingress-k8s: charms/istio-ingress-k8s/**
             istio-k8s: charms/istio-k8s/**
@@ -55,6 +56,9 @@ jobs:
           fi
           if [ "${{ steps.changes.outputs.envoy-ingress-k8s }}" = "true" ]; then
             charms=$(echo "$charms" | jq -c '. + ["charms/envoy-ingress-k8s"]')
+          fi
+          if [ "${{ steps.changes.outputs.envoy-tunnel-k8s }}" = "true" ]; then
+            charms=$(echo "$charms" | jq -c '. + ["charms/envoy-tunnel-k8s"]')
           fi
           if [ "${{ steps.changes.outputs.istio-beacon-k8s }}" = "true" ]; then
             charms=$(echo "$charms" | jq -c '. + ["charms/istio-beacon-k8s"]')

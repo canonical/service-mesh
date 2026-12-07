@@ -1,0 +1,136 @@
+# Copyright 2026 Canonical Ltd.
+# See LICENSE file for licensing details.
+
+name: envoy-tunnel-k8s
+type: charm
+title: Envoy Tunnel Gateway
+summary: A single-port HTTP/2 and HTTP/3 CONNECT tunnel gateway built on Envoy
+description: |
+  envoy-tunnel-k8s runs a standalone Envoy proxy that terminates TLS on a single
+  port (HTTP/3 over UDP and HTTP/2 over TCP) and turns HTTP CONNECT requests
+  into raw TCP connections to in-cluster backends.
+
+  Clients open one connection to the gateway and send one CONNECT request per
+  tunnelled connection. The destination is never chosen by the client: Envoy
+  picks the backend from request header values using an operator-defined,
+  ordered route table, and denies everything that does not match.
+
+  The charm is protocol agnostic. Header names, header values, backends, source
+  address filtering and the TLS certificate source are all configuration.
+
+links:
+  source: https://github.com/canonical/service-mesh
+  issues: https://github.com/canonical/service-mesh/issues
+
+assumes:
+  - k8s-api
+  - juju >= 3.6
+
+platforms:
+  ubuntu@26.04:amd64:
+
+containers:
+  envoy:
+    resource: envoy-image
+
+config:
+  options:
+    port:
+      type: int
+      default: 4433
+      description: |
+        Port the tunnel listens on. The same port number is used for HTTP/3
+        (UDP) and HTTP/2 (TCP).
+    http3:
+      type: boolean
+      default: true
+      description: Serve HTTP/3 (QUIC) CONNECT tunnels on UDP `port`.
+    http2:
+      type: boolean
+      default: true
+      description: Serve HTTP/2 CONNECT tunnels over TLS 1.3 on TCP `port`.
+    routes:
+      type: string
+      default: "[]"
+      description: |
+        Ordered route table, as a YAML (or JSON) list. The first matching route
+        wins; a CONNECT request that matches no route is rejected with 403.
+        Each entry has:
+          - name (optional): label shown in access logs.
+          - match: a map of request header name to exact value. Every header
+            listed must match. An empty map matches every request.
+          - exactly one of
+              backend: "host:port" TCP endpoint to connect to, or
+              action: deny           reject matching requests with 403.
+        Example:
+          - name: block-one-client
+            match: {x-client: abc}
+            action: deny
+          - name: database
+            match: {x-service: db}
+            backend: db.example.svc.cluster.local:5432
+    allowed-source-cidrs:
+      type: string
+      default: ""
+      description: |
+        Comma or newline separated list of client IPs / CIDRs allowed to open a
+        tunnel. Empty allows any source. The client address is only the real one
+        when traffic reaches the gateway without a proxy in front of it that
+        hides it (for example a LoadBalancer with externalTrafficPolicy Local).
+    strip-headers:
+      type: string
+      default: ""
+      description: |
+        Comma separated request header names removed before the request is
+        forwarded (for example credentials used only for routing decisions).
+    log-headers:
+      type: string
+      default: ""
+      description: |
+        Comma separated request header names recorded in the JSON access log
+        (field "hdr_<name>").
+    sans-dns:
+      type: string
+      default: ""
+      description: |
+        Comma separated DNS names requested for the server certificate when the
+        certificates relation is used. Defaults to the application's Service
+        name.
+    tls-secret:
+      type: secret
+      description: |
+        Juju user secret holding the server certificate, as an alternative to
+        the certificates relation. Keys: `certificate` (PEM chain) and
+        `private-key` (PEM). Grant it with `juju grant-secret`.
+    stream-idle-timeout:
+      type: int
+      default: 3600
+      description: Seconds a tunnel may stay idle before Envoy closes it.
+    log-level:
+      type: string
+      default: "info"
+      description: |
+        Envoy log level (trace, debug, info, warning, error, critical, off).
+        Invalid values fall back to info.
+
+requires:
+  certificates:
+    interface: tls-certificates
+    optional: true
+    limit: 1
+    description: |
+      Server certificate for the tunnel. Alternative to the `tls-secret`
+      option; one of the two is required.
+
+resources:
+  envoy-image:
+    type: oci-image
+    description: Envoy proxy OCI image
+    upstream-source: docker.io/envoyproxy/envoy:v1.37.0
+
+parts:
+  charm:
+    source: .
+    plugin: uv
+    build-snaps: [astral-uv]
+    build-packages: [git]
