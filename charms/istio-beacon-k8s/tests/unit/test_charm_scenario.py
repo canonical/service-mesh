@@ -5,10 +5,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import scenario
+from canonical_service_mesh.k8s.types.istio import AuthorizationPolicy
 from lightkube.core.exceptions import ApiError
 from lightkube.resources.autoscaling_v2 import HorizontalPodAutoscaler
-from ops import ActiveStatus, WaitingStatus
-from ops import pebble
+from ops import ActiveStatus, WaitingStatus, pebble
 
 from charm import IstioBeaconCharm
 
@@ -45,7 +45,7 @@ def test_sync_all_triggers_hpa_reconcile(
         containers=[scenario.Container("metrics-proxy", can_connect=True)],
     )
     mock_waypoint_resource_manager = mock_get_waypoint_resource_manager.return_value
-    result = istio_beacon_context.run(istio_beacon_context.on.config_changed(), state)
+    _ = istio_beacon_context.run(istio_beacon_context.on.config_changed(), state)
 
     mock_get_waypoint_resource_manager.assert_called_once()
     mock_waypoint_resource_manager.reconcile.assert_called_once()
@@ -229,7 +229,7 @@ def test_update_status_reconciles_then_collect_reports_active(
 
 
 def _fake_policy(name):
-    fake = MagicMock()
+    fake = MagicMock(spec=AuthorizationPolicy)
     fake.metadata.name = name
     return fake
 
@@ -266,7 +266,7 @@ def test_metrics_proxy_readiness_checks_pebble_plan(
     istio_beacon_context,
 ):
     """Metrics proxy readiness is False without a connectable container and True with the service planned."""
-    proxy_layer = {
+    proxy_layer: pebble.LayerDict = {
         "services": {
             "metrics-proxy": {"override": "replace", "command": "metrics-proxy", "startup": "enabled"}
         }

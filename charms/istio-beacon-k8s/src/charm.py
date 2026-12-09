@@ -6,7 +6,7 @@
 """Istio Beacon Charm."""
 
 import logging
-from typing import Dict, List
+from typing import Dict, List, cast
 
 import ops
 from canonical_service_mesh.k8s.resource_manager import (
@@ -34,9 +34,9 @@ from canonical_service_mesh.models.istio import (
 from canonical_service_mesh.utils import charm_kubernetes_label, generate_telemetry_labels
 from canonical_service_mesh.utils.istio import (
     POLICY_RESOURCE_TYPES,
+    build_policy_resources_istio,
     label_configmap_name_template,
     reconcile_charm_labels,
-    build_policy_resources_istio,
 )
 from charmlibs.interfaces.service_mesh import (
     MeshPolicy,
@@ -48,6 +48,7 @@ from charmlibs.interfaces.service_mesh import (
 )
 from charms.prometheus_k8s.v0.prometheus_scrape import MetricsEndpointProvider
 from lightkube import Client
+from lightkube.core.client import LabelSelector
 from lightkube.core.exceptions import ApiError
 from lightkube.generic_resource import create_namespaced_resource
 from lightkube.models.autoscaling_v2 import (
@@ -376,7 +377,10 @@ class IstioBeaconCharm(ops.CharmBase):
         """
         deployed_names = set()
         for scope in (AUTHORIZATION_POLICY_LABEL, MODELOPERATOR_POLICY_LABEL):
-            labels = create_charm_default_labels(self.app.name, self.model.name, scope=scope)
+            labels = cast(
+                LabelSelector,
+                create_charm_default_labels(self.app.name, self.model.name, scope=scope),
+            )
             deployed_names.update(
                 policy.metadata.name  # pyright: ignore[reportOptionalMemberAccess]
                 for policy in self.lightkube_client.list(
@@ -395,7 +399,7 @@ class IstioBeaconCharm(ops.CharmBase):
             expected_names.update(
                 policy.metadata.name  # pyright: ignore[reportOptionalMemberAccess]
                 for policy in built
-                if policy is not None
+                if isinstance(policy, AuthorizationPolicy)
             )
             if self.config["model-on-mesh"]:
                 # The modeloperator policy constructed in _sync_authorization_policies.
