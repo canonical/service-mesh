@@ -17,6 +17,8 @@ from jubilant import Juju, all_active, all_agents_idle
 from lightkube import Client
 from lightkube.resources.apps_v1 import StatefulSet
 
+from charm import WAITING_WAYPOINT_STATUS_MESSAGE
+
 UNIT = f"{APP_NAME}/0"
 
 
@@ -31,7 +33,11 @@ def test_deploy_beacon_without_istio(juju: Juju, istio_beacon_charm, istio_beaco
         trust=True,
     )
     juju.wait(
-        lambda s: s.apps[APP_NAME].units[UNIT].workload_status.current == "waiting",
+        lambda s: (
+            s.apps[APP_NAME].units[UNIT].workload_status.current == "waiting"
+            and s.apps[APP_NAME].units[UNIT].workload_status.message
+            == WAITING_WAYPOINT_STATUS_MESSAGE
+        ),
         timeout=15 * 60,
         delay=10,
         successes=1,
