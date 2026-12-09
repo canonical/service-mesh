@@ -84,3 +84,31 @@ def test_ports_follow_protocol_options():
     )
     out = ctx.run(ctx.on.config_changed(), state)
     assert set(out.opened_ports) == {scenario.UDPPort(9000)}
+
+
+def test_requests_tcp_and_udp_ports_from_the_gateway():
+    ctx = _ctx()
+    secret = _tls_secret()
+    tcp = scenario.Relation("gateway-route-tcp")
+    udp = scenario.Relation("gateway-route-udp")
+    state = _state(
+        {"routes": ROUTES, "tls-secret": secret.id, "port": 9000},
+        secrets=[secret],
+        relations=[tcp, udp],
+    )
+    out = ctx.run(ctx.on.relation_joined(tcp), state)
+    assert out.get_relation(tcp.id).local_app_data["port"] == "9000"
+    assert out.get_relation(udp.id).local_app_data["port"] == "9000"
+
+
+def test_gateway_request_skips_disabled_protocol():
+    ctx = _ctx()
+    secret = _tls_secret()
+    udp = scenario.Relation("gateway-route-udp")
+    state = _state(
+        {"routes": ROUTES, "tls-secret": secret.id, "http3": False},
+        secrets=[secret],
+        relations=[udp],
+    )
+    out = ctx.run(ctx.on.relation_joined(udp), state)
+    assert not out.get_relation(udp.id).local_app_data

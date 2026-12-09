@@ -14,6 +14,12 @@ from charmlibs.interfaces.tls_certificates import (
     CertificateRequestAttributes,
     TLSCertificatesRequiresV4,
 )
+from charms.gateway_api_integrator.v0.gateway_route_l4 import (
+    GATEWAY_ROUTE_TCP_RELATION_NAME,
+    GATEWAY_ROUTE_UDP_RELATION_NAME,
+    GatewayRouteL4Requirer,
+    L4Protocol,
+)
 from ops.pebble import Layer
 
 import envoy_config
@@ -40,6 +46,13 @@ class EnvoyTunnelCharm(ops.CharmBase):
             certificate_requests=[self._certificate_request],
         )
 
+        self.gateway_route_tcp = GatewayRouteL4Requirer(
+            self, GATEWAY_ROUTE_TCP_RELATION_NAME, L4Protocol.TCP
+        )
+        self.gateway_route_udp = GatewayRouteL4Requirer(
+            self, GATEWAY_ROUTE_UDP_RELATION_NAME, L4Protocol.UDP
+        )
+
         for event in (
             self.on.config_changed,
             self.on.start,
@@ -49,6 +62,8 @@ class EnvoyTunnelCharm(ops.CharmBase):
             self.on.secret_changed,
             self.on[CERTS_RELATION].relation_changed,
             self.on[CERTS_RELATION].relation_broken,
+            self.on[GATEWAY_ROUTE_TCP_RELATION_NAME].relation_joined,
+            self.on[GATEWAY_ROUTE_UDP_RELATION_NAME].relation_joined,
             self.tls.on.certificate_available,
         ):
             self.framework.observe(event, self._reconcile)
@@ -104,12 +119,17 @@ class EnvoyTunnelCharm(ops.CharmBase):
     def _reconcile(self, _event: ops.EventBase):
         """Push the certificate and Envoy configuration, then (re)start Envoy."""
         container = self.unit.get_container(CONTAINER)
+        try:
+            settings = self._settings()
+        except ConfigError as e:
+            logger.warning("Not reconciling: %s", e)
+            return
+        self._publish_gateway_requests(settings)
         if not container.can_connect():
             return
         try:
-            settings = self._settings()
             certificate = self._certificate()
-        except (ConfigError, ValueError) as e:
+        except ValueError as e:
             logger.warning("Not reconciling: %s", e)
             return
         if certificate is None:
@@ -132,6 +152,13 @@ class EnvoyTunnelCharm(ops.CharmBase):
             container.restart(SERVICE)
 
         self.unit.set_ports(*self._ports(settings))
+
+    def _publish_gateway_requests(self, settings: Settings):
+        """Ask a related gateway-api-integrator for the tunnel port, one request per protocol."""
+        if settings.http2:
+            self.gateway_route_tcp.publish_requirer_data(port=settings.port)
+        if settings.http3:
+            self.gateway_route_udp.publish_requirer_data(port=settings.port)
 
     @staticmethod
     def _push_if_changed(container: ops.Container, path: str, content: str) -> bool:

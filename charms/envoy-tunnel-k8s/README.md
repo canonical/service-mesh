@@ -77,7 +77,14 @@ Changing options re-renders the Envoy configuration and restarts Envoy, which dr
 
 ## Exposing the gateway
 
-The charm creates the Juju application Service with the listener ports. Expose it with whatever you use for L4 traffic, for example a `LoadBalancer` or Gateway API `TCPRoute` and `UDPRoute` targeting the Service.
+The charm creates the Juju application Service with the listener ports. To expose it on a Gateway API `Gateway`, integrate it with a charm that provides the `gateway-route-tcp` and `gateway-route-udp` interfaces, such as `gateway-api-integrator`. The charm then requests `port` on the Gateway for HTTP/2 (TCP) and for HTTP/3 (UDP):
+
+```shell
+juju integrate envoy-tunnel-k8s:gateway-route-tcp gateway-api-integrator:gateway-route-tcp
+juju integrate envoy-tunnel-k8s:gateway-route-udp gateway-api-integrator:gateway-route-udp
+```
+
+TLS is not terminated at the Gateway: it forwards the TCP and UDP traffic as is. You can also use a `LoadBalancer` or your own `TCPRoute` and `UDPRoute` targeting the Service.
 
 The client address seen by `allowed-source-cidrs` is only the real one when no proxy in front of the gateway hides it. Behind such a proxy, authenticate with a header (matched in `routes` and listed in `strip-headers`) instead.
 

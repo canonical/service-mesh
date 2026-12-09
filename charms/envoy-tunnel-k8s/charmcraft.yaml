@@ -121,6 +121,19 @@ requires:
     description: |
       Server certificate for the tunnel. Alternative to the `tls-secret`
       option; one of the two is required.
+  gateway-route-tcp:
+    interface: gateway-route-tcp
+    optional: true
+    limit: 1
+    description: |
+      Publish the HTTP/2 port (TCP) on a gateway-api-integrator Gateway. Optional:
+      without it the tunnel is only reachable through its own Kubernetes Service.
+  gateway-route-udp:
+    interface: gateway-route-udp
+    optional: true
+    limit: 1
+    description: |
+      Publish the HTTP/3 port (UDP) on a gateway-api-integrator Gateway.
 
 resources:
   envoy-image:

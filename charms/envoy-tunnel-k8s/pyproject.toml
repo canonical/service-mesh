@@ -4,12 +4,14 @@
 [project]
 name = "envoy-tunnel-k8s"
 version = "0.0"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 
 dependencies = [
     "charmlibs-interfaces-tls_certificates",
-    "ops~=2.5",
+    "ops>=2.23",
+    "pydantic>=2",
     "pyyaml",
+    "validators",
 ]
 
 [project.optional-dependencies]
