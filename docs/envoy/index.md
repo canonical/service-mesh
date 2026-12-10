@@ -14,7 +14,7 @@ Reference <reference/index>
 
 ## Project and community
 
-The Charmed Service Mesh is a member of the Canonical family. It's an open source project
+The Charmed Envoy is a member of the Canonical family. It's an open source project
 that warmly welcomes community projects, contributions, suggestions, fixes
 and constructive feedback.
 
