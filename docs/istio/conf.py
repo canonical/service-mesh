@@ -81,7 +81,7 @@ html_context = {
     # Docs branch in the repo; used in links for viewing the source files
     "repo_default_branch": "main",
     # Docs location in the repo; used in links for viewing the source files
-    "repo_folder": "/docs/",
+    "repo_folder": "/docs/istio/",
     # TODO: To enable or disable the Previous / Next buttons at the bottom of pages
     # Valid options: none, prev, next, both
     # "sequential_nav": "",
