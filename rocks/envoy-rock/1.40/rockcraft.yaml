@@ -5,15 +5,15 @@ name: envoy
 summary: Envoy proxy in a rock
 description: "Envoy is a cloud-native high-performance edge, middle, and service proxy."
 version: "1.40.2"
-base: ubuntu@26.04
-build-base: ubuntu@26.04
+base: ubuntu@24.04
+build-base: ubuntu@24.04
 
 platforms:
   amd64:
 
 services:
   envoy:
-    command: /usr/local/bin/envoy -c /etc/envoy/envoy.yaml
+    command: /usr/local/bin/envoy [ -c /etc/envoy/envoy.yaml ]
     override: replace
     startup: enabled
 
@@ -31,6 +31,7 @@ parts:
       - ca-certificates
       - curl
       - git
+      - libxml2  # provides libxml2.so.2 (SONAME dropped in 26.04) for the prebuilt ld.lld in envoy's LLVM toolchain
       - python3
       - unzip
       - zip
