@@ -174,7 +174,7 @@ rediraffe_dir_only = True
 # <first sentence of home page>".
 llms_txt_description = textwrap.dedent(
     """\
-    This is the documentation for the Tailscale charms.
+    This is the documentation for the Tailscale charms. These charms help you put charmed workloads on a tailnet.
     """
 )
 
