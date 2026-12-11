@@ -3,6 +3,7 @@
 
 """Tests for utils.py normalization functions."""
 
+import pytest
 from charmlibs.interfaces.istio_ingress_route import (
     BackendRef as LibBackendRef,
 )
@@ -36,6 +37,7 @@ from utils import (
     deduplicate_listeners,
     get_unauthenticated_paths,
     get_unauthenticated_paths_from_istio_ingress_route_configs,
+    is_tls_pending,
     normalize_ipa_listeners,
     normalize_ipa_routes,
     normalize_istio_ingress_route_grpc_routes,
@@ -479,3 +481,134 @@ def test_without_port_443_no_443_noop():
 
     assert without_port_443(listeners, port_of=lambda item: item["port"]) == listeners
     assert without_port_443(http_routes, port_of=lambda item: item["listener_port"]) == http_routes
+
+
+# ============================================================================
+# TLS requested but not available (issue #947)
+# ============================================================================
+def _ipa_relations():
+    return {
+        ("app1", "ingress"): {
+            "routes": [
+                {
+                    "prefix": "/app1",
+                    "service_name": "svc1",
+                    "port": 8080,
+                    "namespace": "model1",
+                    "strip_prefix": False,
+                }
+            ],
+        }
+    }
+
+
+def _istio_ingress_route_configs():
+    http_listener = Listener(port=8080, protocol=ProtocolType.HTTP)
+    grpc_listener = Listener(port=9090, protocol=ProtocolType.GRPC)
+    return {
+        ("app1", "istio-ingress-route"): {
+            "config": IstioIngressRouteConfig(
+                model="model1",
+                listeners=[http_listener, grpc_listener],
+                http_routes=[
+                    LibHTTPRoute(
+                        name="http-route",
+                        listener=http_listener,
+                        backends=[LibBackendRef(service="http-svc", port=80)],
+                    )
+                ],
+                grpc_routes=[
+                    LibGRPCRoute(
+                        name="grpc-route",
+                        listener=grpc_listener,
+                        backends=[LibBackendRef(service="grpc-svc", port=9000)],
+                    )
+                ],
+            )
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "is_tls_requested, is_tls_available, expected",
+    [
+        (False, False, False),
+        (False, True, False),
+        (True, False, True),
+        (True, True, False),
+    ],
+)
+def test_is_tls_pending(is_tls_requested, is_tls_available, expected):
+    """TLS is pending only when it is requested but not available."""
+    assert is_tls_pending(is_tls_requested, is_tls_available) is expected
+
+
+def test_routes_not_served_when_tls_requested_but_unavailable():
+    """No route of any source is produced while TLS is requested but not available."""
+    configs = _istio_ingress_route_configs()
+
+    assert normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=True) == []
+    assert (
+        normalize_istio_ingress_route_http_routes(configs, False, "ingress", is_tls_requested=True)
+        == []
+    )
+    assert (
+        normalize_istio_ingress_route_grpc_routes(configs, False, "ingress", is_tls_requested=True)
+        == []
+    )
+
+
+def test_listeners_not_opened_when_tls_requested_but_unavailable():
+    """No istio-ingress-route listener is produced while TLS is requested but not available."""
+    listeners = normalize_istio_ingress_route_listeners(
+        _istio_ingress_route_configs(), tls_secret_name=None, is_tls_requested=True
+    )
+
+    assert listeners == []
+
+
+def test_tls_pending_logs_warning(caplog):
+    """Withholding routes because TLS is pending is logged."""
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger="utils"):
+        normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=True)
+
+    assert "TLS requested but not available" in caplog.text
+
+
+def test_routes_served_as_https_when_tls_requested_and_available():
+    """Once the certificate is available, routes are served over HTTPS."""
+    configs = _istio_ingress_route_configs()
+
+    ipa_routes = normalize_ipa_routes(_ipa_relations(), True, "ingress", is_tls_requested=True)
+    http_routes = normalize_istio_ingress_route_http_routes(
+        configs, True, "ingress", is_tls_requested=True
+    )
+    grpc_routes = normalize_istio_ingress_route_grpc_routes(
+        configs, True, "ingress", is_tls_requested=True
+    )
+    listeners = normalize_istio_ingress_route_listeners(
+        configs, tls_secret_name="secret", is_tls_requested=True
+    )
+
+    # IPA: HTTP->HTTPS redirect on 80 plus the HTTPS route on 443
+    assert [r["listener_protocol"] for r in ipa_routes] == ["HTTP", "HTTPS"]
+    assert all(r["listener_protocol"] == "HTTPS" for r in http_routes + grpc_routes)
+    assert all(lst["gateway_protocol"] == "HTTPS" for lst in listeners)
+    assert len(http_routes) == 1
+    assert len(grpc_routes) == 1
+    assert len(listeners) == 2
+
+
+def test_routes_served_as_http_when_tls_not_requested():
+    """Without a TLS request, plaintext routes are still served as before."""
+    configs = _istio_ingress_route_configs()
+
+    ipa_routes = normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=False)
+    http_routes = normalize_istio_ingress_route_http_routes(
+        configs, False, "ingress", is_tls_requested=False
+    )
+
+    assert [r["listener_protocol"] for r in ipa_routes] == ["HTTP"]
+    assert [r["listener_protocol"] for r in http_routes] == ["HTTP"]

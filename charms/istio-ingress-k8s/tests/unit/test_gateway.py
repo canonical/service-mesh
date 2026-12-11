@@ -798,7 +798,7 @@ def test_collect_tls_status_443_with_certificates_relation_is_maintenance(
 
         assert len(event.statuses) == 1
         assert isinstance(event.statuses[0], MaintenanceStatus)
-        assert event.statuses[0].message == "Waiting for TLS certificate"
+        assert event.statuses[0].message == "Waiting for TLS certificate; routes are not served until then"
 
 
 def test_collect_tls_status_certificates_pending_without_443_is_maintenance(
@@ -888,3 +888,45 @@ def test_is_port_443_requested_false(istio_ingress_charm, istio_ingress_context)
             },
         }
         assert charm._is_port_443_requested() is False
+
+
+def test_is_tls_requested_follows_certificates_relation(istio_ingress_charm, istio_ingress_context):
+    """TLS is requested iff a certificates relation exists, regardless of cert availability."""
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(relations=[scenario.Relation(endpoint="certificates")]),
+    ) as manager:
+        assert manager.charm._is_tls_requested() is True
+
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(),
+    ) as manager:
+        assert manager.charm._is_tls_requested() is False
+
+
+def test_normalized_routes_withheld_while_tls_pending(istio_ingress_charm, istio_ingress_context):
+    """With a certificates relation but no certificate yet, the charm normalizes no routes."""
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(relations=[scenario.Relation(endpoint="certificates")]),
+    ) as manager:
+        charm = manager.charm
+        charm._is_tls_available = lambda: False
+        charm._get_routes = lambda: {
+            ("app1", "ingress"): {
+                "routes": [
+                    {
+                        "prefix": "/app1",
+                        "service_name": "svc1",
+                        "port": 8080,
+                        "namespace": "model1",
+                        "strip_prefix": False,
+                    }
+                ]
+            }
+        }
+        charm._get_istio_ingress_route_configs = _config_with_443_listener
+
+        assert charm._get_normalized_ipa_routes() == []
+        assert charm._get_normalized_istio_routes() == ([], [])
