@@ -174,7 +174,7 @@ rediraffe_dir_only = True
 # <first sentence of home page>".
 llms_txt_description = textwrap.dedent(
     """\
-    This is the documentation for the Envoy charms.
+    This is the documentation for the Envoy charms. A gateway controller with an optional AI extension.
     """
 )
 
