@@ -175,6 +175,7 @@ rediraffe_dir_only = True
 llms_txt_description = textwrap.dedent(
     """\
     This is the documentation for the Istio charms.
+    A service mesh for charmed workloads deployed in ambient mode.
     """
 )
 
