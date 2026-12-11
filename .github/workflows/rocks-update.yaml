@@ -15,6 +15,7 @@ jobs:
           - rocks/istio-ztunnel-rock
           - rocks/istio-install-cni-rock
           - rocks/kiali-rock
+          - rocks/envoy-rock
       fail-fast: false
     uses: canonical/observability/.github/workflows/rock-update.yaml@v2
     with:

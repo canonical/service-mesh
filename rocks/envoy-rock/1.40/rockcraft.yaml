@@ -1,0 +1,83 @@
+# Rock for [Envoy](https://github.com/envoyproxy/envoy/blob/main/distribution/docker/Dockerfile-envoy).
+#  The rock ships the release `envoy` binary at /usr/local/bin/envoy, the upstream default config
+#  at /etc/envoy/envoy.yaml, and CA certificates; the `envoy` Pebble service starts Envoy with it.
+name: envoy
+summary: Envoy proxy in a rock
+description: "Envoy is a cloud-native high-performance edge, middle, and service proxy."
+version: "1.40.2"
+base: ubuntu@24.04
+build-base: ubuntu@24.04
+
+platforms:
+  amd64:
+
+services:
+  envoy:
+    command: /usr/local/bin/envoy [ -c /etc/envoy/envoy.yaml ]
+    override: replace
+    startup: enabled
+
+run-user: _daemon_
+entrypoint-service: envoy
+
+parts:
+  envoy:
+    plugin: nil
+    source: https://github.com/envoyproxy/envoy
+    source-type: git
+    source-tag: "v1.40.2"
+    build-packages:
+      - build-essential
+      - ca-certificates
+      - curl
+      - git
+      - libxml2  # provides libxml2.so.2 (SONAME dropped in 26.04) for the prebuilt ld.lld in envoy's LLVM toolchain
+      - python3
+      - unzip
+      - zip
+    override-build: |
+      set -eux
+
+      expected_version="${CRAFT_PROJECT_VERSION}"
+      expected_revision="b2d89e0ae53916f28770771fbdd49c5c99c5c5a2"
+      actual_version="$(cat VERSION.txt)"
+      if [ "${actual_version}" != "${expected_version}" ]; then
+        echo "Envoy source checkout must be v${expected_version}; VERSION.txt is ${actual_version}" >&2
+        exit 1
+      fi
+
+      # Stamp the release commit as upstream distributions do; bazel/get_workspace_status
+      # prefers SOURCE_VERSION over git state, so --version reports the tag revision.
+      echo "${expected_revision}" > SOURCE_VERSION
+
+      tools_dir="${CRAFT_PART_BUILD}/.tools"
+      mkdir -p "${tools_dir}"
+      case "$(uname -m)" in
+        x86_64) bazelisk_arch="amd64" ;;
+        aarch64) bazelisk_arch="arm64" ;;
+        *) echo "Unsupported build architecture: $(uname -m)" >&2; exit 1 ;;
+      esac
+      curl -fsSL -o "${tools_dir}/bazel" "https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-${bazelisk_arch}"
+      chmod 0755 "${tools_dir}/bazel"
+      export PATH="${tools_dir}:${PATH}"
+
+      bazel build -c opt //source/exe:envoy-static.stripped
+
+      install -D -m0755 bazel-bin/source/exe/envoy-static.stripped "${CRAFT_PART_INSTALL}/usr/local/bin/envoy"
+      install -D -m0644 configs/envoyproxy_io_proxy.yaml "${CRAFT_PART_INSTALL}/etc/envoy/envoy.yaml"
+      install -D -m0644 VERSION.txt "${CRAFT_PART_INSTALL}/etc/envoy/VERSION.txt"
+  # Mirrors the packages the upstream envoy image installs (ca-certificates tzdata in
+  # distribution/docker/Dockerfile-envoy); ca-certificates is covered by the ca-certs part below.
+  stage-dependency-packages:
+    plugin: nil
+    stage-packages:
+      - tzdata
+  ca-certs:
+    plugin: nil
+    overlay-packages: [ca-certificates]
+  deb-security-manifest:
+    plugin: make
+    source: https://github.com/canonical/rocks-security-manifest
+    source-type: git
+    source-branch: main
+    override-prime: gen_manifest

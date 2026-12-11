@@ -24,6 +24,7 @@ jobs:
             ztunnel: rocks/istio-ztunnel-rock/**
             cni: rocks/istio-install-cni-rock/**
             kiali: rocks/kiali-rock/**
+            envoy: rocks/envoy-rock/**
       - id: matrix
         run: |
           rocks='[]'
@@ -38,6 +39,9 @@ jobs:
           fi
           if [ "${{ steps.changes.outputs.kiali }}" = "true" ]; then
             rocks=$(echo "$rocks" | jq -c '. + ["rocks/kiali-rock"]')
+          fi
+          if [ "${{ steps.changes.outputs.envoy }}" = "true" ]; then
+            rocks=$(echo "$rocks" | jq -c '. + ["rocks/envoy-rock"]')
           fi
           echo "rocks=$rocks" >> "$GITHUB_OUTPUT"
 

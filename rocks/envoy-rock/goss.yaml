@@ -1,0 +1,14 @@
+process:
+  envoy:
+    running: true
+command:
+  envoy-version:
+    exec: /usr/local/bin/envoy --version
+    exit-status: 0
+    stdout:
+      - "1.40.2"
+port:
+  tcp:10000:
+    listening: true
+  tcp:9901:
+    listening: true
