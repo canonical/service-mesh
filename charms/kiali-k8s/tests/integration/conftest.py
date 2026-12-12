@@ -2,18 +2,34 @@
 # See LICENSE file for licensing details.
 import logging
 import os
-from pathlib import Path
+import pathlib
+import subprocess
 
 import pytest
-from pytest_operator.plugin import OpsTest
 
 logger = logging.getLogger(__name__)
 
+CHARM_DIR = pathlib.Path(__file__).parents[2]  # The kiali-k8s charm root.
 
-@pytest.fixture(scope="module")
-async def charm_under_test(ops_test: OpsTest):
-    if charm_file := os.environ.get("CHARM_PATH"):
-        return Path(charm_file)
 
-    return await ops_test.build_charm(".", verbosity="debug")
+def _pack_charm() -> pathlib.Path:
+    """Pack the charm under test and return the path of the built .charm file."""
+    logger.info("Packing charm in %s", CHARM_DIR)
+    subprocess.run(["charmcraft", "pack"], cwd=CHARM_DIR, check=True)
+    charms = list(CHARM_DIR.glob("*.charm"))
+    assert charms, f"No charm was packed in {CHARM_DIR}"
+    assert len(charms) == 1, f"Found more than one charm {charms}"
+    return charms[0].resolve()
 
+
+@pytest.fixture(scope="session")
+def charm_under_test() -> pathlib.Path:
+    """Return the path of the charm under test.
+
+    Uses the charm packed at ``CHARM_PATH`` if set (CI pre-packs the charm and exports
+    it), else packs the kiali-k8s charm.
+    """
+    if charm_path := os.environ.get("CHARM_PATH"):
+        return pathlib.Path(charm_path)
+
+    return _pack_charm()
