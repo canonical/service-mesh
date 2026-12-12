@@ -146,7 +146,7 @@ juju status -m istio-system istio-ingress-k8s
 
 Open the URL in your browser to access the Kiali dashboard:
 
-![Kiali dashboard showing service mesh topology](../../assets/images/kiali.png)
+![Kiali dashboard showing service mesh topology](../assets/images/kiali.png)
 
 ## Troubleshooting
 

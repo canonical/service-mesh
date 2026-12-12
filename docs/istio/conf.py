@@ -22,7 +22,7 @@ import yaml
 
 # Project name
 # TODO: Update with the official name of your project or product (e.g., "Ubuntu Server")
-project = "Charmed Service Mesh"
+project = "Charmed Istio"
 
 # Author name; used in the default copyright statement in the page footer
 author = "Canonical Ltd."
@@ -81,7 +81,7 @@ html_context = {
     # Docs branch in the repo; used in links for viewing the source files
     "repo_default_branch": "main",
     # Docs location in the repo; used in links for viewing the source files
-    "repo_folder": "/docs/",
+    "repo_folder": "/docs/istio/",
     # TODO: To enable or disable the Previous / Next buttons at the bottom of pages
     # Valid options: none, prev, next, both
     # "sequential_nav": "",
@@ -174,7 +174,8 @@ rediraffe_dir_only = True
 # <first sentence of home page>".
 llms_txt_description = textwrap.dedent(
     """\
-    This is the documentation for the Istio, Tailscale and Envoy charms.
+    This is the documentation for the Istio charms.
+    A service mesh for charmed workloads deployed in ambient mode.
     """
 )
 
@@ -264,8 +265,8 @@ napoleon_google_docstring = True
 napoleon_numpy_docstring = False
 
 # sphinx-autoapi configuration for canonical_service_mesh API reference
-autoapi_dirs = ["../canonical_service_mesh/src/canonical_service_mesh"]
-autoapi_root = "istio/reference/canonical_service_mesh"
+autoapi_dirs = ["../../canonical_service_mesh/src/canonical_service_mesh"]
+autoapi_root = "reference/canonical_service_mesh"
 autoapi_type = "python"
 autoapi_options = [
     "members",

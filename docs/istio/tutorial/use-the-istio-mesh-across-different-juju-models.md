@@ -112,7 +112,7 @@ It is important to note that the asymmetric `provide-cmr-mesh` and `require-cmr-
 
 After the integrations are complete, refresh your `Bookinfo` webpage in your browser. The behavior of the web application itself should remain the same, and the app should successfully display the details and reviews of the book.
 
-![Bookinfo application with details and reviews](../../assets/images/bookinfo-details-reviews.png)
+![Bookinfo application with details and reviews](../assets/images/bookinfo-details-reviews.png)
 
 This time, you have:
 
