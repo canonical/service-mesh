@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+import jubilant
 import lightkube
 import yaml
 from lightkube.resources.core_v1 import Service
@@ -43,6 +44,18 @@ PROMETHEUS_K8S = CharmDeploymentConfiguration(
     channel="2/edge",
     trust=True,
 )
+
+
+def deploy(juju: jubilant.Juju, charm_deployment: CharmDeploymentConfiguration) -> None:
+    """Deploy a charm described by a CharmDeploymentConfiguration into the given model."""
+    juju.deploy(
+        charm_deployment.entity_url,
+        app=charm_deployment.application_name,
+        channel=charm_deployment.channel,
+        trust=charm_deployment.trust,
+        revision=charm_deployment.revision,
+        config=charm_deployment.config,
+    )
 
 
 def get_k8s_service_ip(namespace: str, service_name: str) -> Optional[str]:

@@ -3,14 +3,14 @@
 # See LICENSE file for licensing details.
 
 import logging
-from dataclasses import asdict
 
+import jubilant
 import pytest
 from helpers import (
     ISTIO_K8S,
     KIALI_NAME,
+    deploy,
 )
-from pytest_operator.plugin import OpsTest
 
 from tests.integration.helpers import CharmDeploymentConfiguration
 from tests.integration.tempo_helpers import TEMPO_COORDINATOR_K8S, deploy_monolithic_cluster
@@ -39,86 +39,99 @@ GRAFANA_NAME = GRAFANA_K8S.application_name
 
 
 @pytest.mark.setup
-@pytest.mark.abort_on_fail
-async def test_build_and_deploy(ops_test: OpsTest, charm_under_test):
+@pytest.mark.juju_setup
+def test_build_and_deploy(juju: jubilant.Juju, charm_under_test):
     """Build the charm_under_test and deploy it."""
-    await build_and_deploy(ops_test, charm_under_test)
+    build_and_deploy(juju, charm_under_test)
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_deploy_required_dependencies(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_deploy_required_dependencies(juju: jubilant.Juju):
     """Deploy the integration test dependencies."""
-    await deploy_required_dependencies(ops_test)
+    deploy_required_dependencies(juju)
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_add_relations_to_required_dependencies(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_add_relations_to_required_dependencies(juju: jubilant.Juju):
     """Relate the charm_under_test to prometheus and istio-k8s."""
-    await add_relations_to_required_dependencies(ops_test)
+    add_relations_to_required_dependencies(juju)
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_deploy_grafana(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_deploy_grafana(juju: jubilant.Juju):
     """Deploy grafana for integration with Kiali and Tempo."""
-    await ops_test.model.deploy(**asdict(GRAFANA_K8S))
-    await ops_test.model.wait_for_idle(
-        apps=[GRAFANA_K8S.application_name], status="active", timeout=1000
+    deploy(juju, GRAFANA_K8S)
+    juju.wait(
+        lambda status: jubilant.all_active(status, GRAFANA_K8S.application_name),
+        error=lambda status: jubilant.any_error(status, GRAFANA_K8S.application_name),
+        timeout=1000,
     )
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_deploy_tempo(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_deploy_tempo(juju: jubilant.Juju):
     """Deploy and configure a monolithic Tempo instance to integrate it to our existing dependencies for testing."""
-    await deploy_monolithic_cluster(ops_test)
-    await ops_test.model.add_relation(f"{TEMPO_NAME}:grafana-source", GRAFANA_NAME)
+    deploy_monolithic_cluster(juju)
+    juju.integrate(f"{TEMPO_NAME}:grafana-source", GRAFANA_NAME)
 
-    await ops_test.model.wait_for_idle(
-        apps=[TEMPO_NAME, GRAFANA_NAME, ISTIO_K8S.application_name], status="active", timeout=1000
+    juju.wait(
+        lambda status: jubilant.all_active(
+            status, TEMPO_NAME, GRAFANA_NAME, ISTIO_K8S.application_name
+        ),
+        error=lambda status: jubilant.any_error(
+            status, TEMPO_NAME, GRAFANA_NAME, ISTIO_K8S.application_name
+        ),
+        timeout=1000,
     )
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_relate_istio_to_tempo(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_relate_istio_to_tempo(juju: jubilant.Juju):
     """Relate istio-k8s to tempo to configure workload tracing forwarding."""
-    await ops_test.model.add_relation(
+    juju.integrate(
         f"{ISTIO_K8S.application_name}:workload-tracing", f"{TEMPO_NAME}:tracing"
     )
 
-    await ops_test.model.wait_for_idle(
-        apps=[ISTIO_K8S.application_name, TEMPO_NAME], status="active", timeout=1000
+    juju.wait(
+        lambda status: jubilant.all_active(
+            status, ISTIO_K8S.application_name, TEMPO_NAME
+        ),
+        error=lambda status: jubilant.any_error(
+            status, ISTIO_K8S.application_name, TEMPO_NAME
+        ),
+        timeout=1000,
     )
 
 
 @pytest.mark.setup
 @pytest.mark.dependency
-@pytest.mark.abort_on_fail
-async def test_add_relation_from_kiali_to_tempo_and_grafana(ops_test: OpsTest):
+@pytest.mark.juju_setup
+def test_add_relation_from_kiali_to_tempo_and_grafana(juju: jubilant.Juju):
     """Relate Kiali to tempo."""
-    await ops_test.model.add_relation(f"{KIALI_NAME}:tempo-api", f"{TEMPO_NAME}")
-    await ops_test.model.add_relation(
-        f"{KIALI_NAME}:tempo-datasource-exchange", f"{TEMPO_NAME}:receive-datasource"
+    juju.integrate(f"{KIALI_NAME}:tempo-api", f"{TEMPO_NAME}")
+    juju.integrate(f"{KIALI_NAME}:tempo-datasource-exchange", f"{TEMPO_NAME}:receive-datasource")
+    juju.integrate(f"{KIALI_NAME}:grafana-metadata", f"{GRAFANA_NAME}")
+
+    juju.wait(
+        lambda status: jubilant.all_active(status, KIALI_NAME, TEMPO_NAME, GRAFANA_NAME),
+        error=lambda status: jubilant.any_error(status, KIALI_NAME, TEMPO_NAME, GRAFANA_NAME),
+        timeout=1000,
     )
-    await ops_test.model.add_relation(f"{KIALI_NAME}:grafana-metadata", f"{GRAFANA_NAME}")
-
-    await ops_test.model.wait_for_idle(
-        apps=[KIALI_NAME, TEMPO_NAME, GRAFANA_NAME], status="active", timeout=1000
-    )
 
 
-@pytest.mark.abort_on_fail
-async def test_kiali_is_available(ops_test: OpsTest):
+def test_kiali_is_available(juju: jubilant.Juju):
     """Assert that Kiali is up and available inside the cluster."""
-    await kiali_is_available(ops_test)
+    kiali_is_available(juju)
 
 
 # TODO: This confirms the charms assemble together, not that tracing is actually visible in Kiali.  Should we automate
