@@ -1,75 +1,67 @@
 # Copyright 2024 Canonical Ltd.
 # See LICENSE file for licensing details.
-import functools
+"""Fixtures for the istio-k8s integration tests.
+
+The integration tests use the Jubilant library and the pytest-jubilant plugin, which
+provides the module-scoped ``juju`` fixture managing a temporary model per test module.
+"""
+
 import logging
 import os
+import pathlib
 import shutil
-from collections import defaultdict
-from datetime import datetime
-from pathlib import Path
+import subprocess
 
+import jubilant
 import pytest
-from pytest_operator.plugin import OpsTest
 
 logger = logging.getLogger(__name__)
 
+CHARM_DIR = pathlib.Path(__file__).parents[2]  # The istio-k8s charm root.
+TESTER_CHARM_DIR = pathlib.Path(__file__).parent / "testers" / "service-mesh-tester"
 
-class Store(defaultdict):
-    def __init__(self):
-        super(Store, self).__init__(Store)
-
-    def __getattr__(self, key):
-        """Override __getattr__ so dot syntax works on keys."""
-        try:
-            return self[key]
-        except KeyError:
-            raise AttributeError(key)
-
-    def __setattr__(self, key, value):
-        """Override __setattr__ so dot syntax works on keys."""
-        self[key] = value
+# Model configuration for the tests' Juju models, previously applied via
+# pytest-operator's --model-config (tests/integration/model-config.yaml).
+MODEL_CONFIG = {"update-status-hook-interval": "30s"}
 
 
-store = Store()
+def _pack(charm_dir: pathlib.Path) -> pathlib.Path:
+    """Pack the charm in ``charm_dir`` and return the ``.charm`` file built."""
+    logger.info("Packing charm in %s", charm_dir)
+    subprocess.run(["charmcraft", "pack"], cwd=charm_dir, check=True)
+    charms = list(charm_dir.glob("*.charm"))
+    assert charms, f"No charm was packed in {charm_dir}"
+    assert len(charms) == 1, f"Found more than one charm {charms}"
+    return charms[0].resolve()
 
 
-def timed_memoizer(func):
-    @functools.wraps(func)
-    async def wrapper(*args, **kwargs):
-        fname = func.__qualname__
-        logger.info("Started: %s" % fname)
-        start_time = datetime.now()
-        if fname in store.keys():
-            ret = store[fname]
-        else:
-            logger.info("Return for {} not cached".format(fname))
-            ret = await func(*args, **kwargs)
-            store[fname] = ret
-        logger.info("Finished: {} in: {} seconds".format(fname, datetime.now() - start_time))
-        return ret
-
-    return wrapper
+@pytest.fixture(autouse=True, scope="module")
+def apply_model_config(juju: jubilant.Juju):
+    """Apply the model configuration to the test module's Juju model."""
+    juju.model_config(MODEL_CONFIG)
 
 
-@pytest.fixture(scope="module")
-@timed_memoizer
-async def istio_core_charm(ops_test: OpsTest):
-    if charm_file := os.environ.get("CHARM_PATH"):
-        return Path(charm_file)
-    return await ops_test.build_charm(".")
+@pytest.fixture(scope="session")
+def istio_core_charm() -> pathlib.Path:
+    """Return the path of the charm under test.
+
+    Uses the charm packed at ``CHARM_PATH`` if set, else packs the istio-k8s charm.
+    """
+    if charm_path := os.environ.get("CHARM_PATH"):
+        return pathlib.Path(charm_path)
+    return _pack(CHARM_DIR)
 
 
-@pytest.fixture(scope="module")
-@timed_memoizer
-async def service_mesh_tester(ops_test: OpsTest):
-    charm_path = (Path(__file__).parent / "testers" / "service-mesh-tester").absolute()
+@pytest.fixture(scope="session")
+def service_mesh_tester() -> pathlib.Path:
+    """Return the path of the packed service-mesh-tester charm.
 
-    # Update libraries in the tester charms
-    root_lib_folder = Path(__file__).parent.parent.parent / "lib"
-    tester_lib_folder = charm_path / "lib"
+    Before packing, the istio-k8s charm's libraries are copied into the tester charm.
+    """
+    tester_lib_folder = TESTER_CHARM_DIR / "lib"
 
-    if os.path.exists(tester_lib_folder):
+    if tester_lib_folder.exists():
         shutil.rmtree(tester_lib_folder)
-    shutil.copytree(root_lib_folder, tester_lib_folder)
+    shutil.copytree(CHARM_DIR / "lib", tester_lib_folder)
 
-    return await ops_test.build_charm(charm_path, verbosity="debug")
+    return _pack(TESTER_CHARM_DIR)
