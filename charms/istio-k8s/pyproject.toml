@@ -23,10 +23,9 @@ dev = [
     "coverage[toml]",
     "pytest-mock",
     "ops[testing]",
-    "pytest",
-    "pytest-asyncio==0.21.2",
-    "juju==3.5.2.1",
-    "pytest-operator",
+    "jinja2",
+    "jubilant>=1.8,<2",
+    "pytest-jubilant>=2,<3",
     "tenacity",
 ]
 
@@ -40,7 +39,6 @@ show_missing = true
 [tool.pytest.ini_options]
 minversion = "6.0"
 log_cli_level = "INFO"
-asyncio_mode = "auto"
 addopts = "--tb=native --verbose --capture=no --log-cli-level=INFO"
 
 # Formatting tools configuration
