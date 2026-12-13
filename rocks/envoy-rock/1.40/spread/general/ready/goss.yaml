@@ -1,0 +1,42 @@
+# Goss checks for the hardened envoy line: the Pebble service and docker exec
+# run as _daemon_ (584792), which must be able to rewrite /etc/envoy the way a
+# consuming charm does through Pebble, while the binary stays root-owned.
+# The generic checks from the shared top-level goss.yaml (process, version,
+# ports) are repeated here because dgoss copies a single file.
+command:
+  id -u: {exit-status: 0, stdout: ["584792"]}
+  id -g: {exit-status: 0, stdout: ["584792"]}
+  # the service Pebble started, not only `docker exec`, runs as 584792 (/proc/<pid> is owned by the process uid)
+  envoy process uid:
+    exec: sh -c 'test "$(for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = envoy ] && stat -c %u $p; done | sort -u)" = 584792'
+    exit-status: 0
+  # touch+rm proves write access, not just mode bits
+  write /etc/envoy:
+    exec: sh -c 'touch /etc/envoy/.w && rm /etc/envoy/.w'
+    exit-status: 0
+  # mirror what the charm does there: create and recursively remove subdirectories (Pebble make_dirs, remove_path recursive)
+  subdirs /etc/envoy:
+    exec: sh -c 'mkdir -p /etc/envoy/sub/dir && touch /etc/envoy/sub/dir/f && rm -r /etc/envoy/sub'
+    exit-status: 0
+  # a pushed config replacing the built one
+  overwrite /etc/envoy/envoy.yaml:
+    exec: sh -c 'cp /etc/envoy/envoy.yaml /tmp/c && cat /tmp/c > /etc/envoy/envoy.yaml'
+    exit-status: 0
+  # from the shared top-level goss.yaml
+  envoy-version:
+    exec: /usr/local/bin/envoy --version
+    exit-status: 0
+    stdout:
+      - "1.40.2"
+file:
+  /etc/envoy: {exists: true, filetype: directory, owner: _daemon_, group: _daemon_, mode: "0750"}
+  # binaries stay root-owned, proving the chown was scoped
+  /usr/local/bin/envoy: {exists: true, owner: root, group: root, mode: "0755"}
+process:
+  envoy:
+    running: true
+port:
+  tcp:10000:
+    listening: true
+  tcp:9901:
+    listening: true

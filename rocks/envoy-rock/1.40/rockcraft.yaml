@@ -66,6 +66,13 @@ parts:
       install -D -m0755 bazel-bin/source/exe/envoy-static.stripped "${CRAFT_PART_INSTALL}/usr/local/bin/envoy"
       install -D -m0644 configs/envoyproxy_io_proxy.yaml "${CRAFT_PART_INSTALL}/etc/envoy/envoy.yaml"
       install -D -m0644 VERSION.txt "${CRAFT_PART_INSTALL}/etc/envoy/VERSION.txt"
+    # The envoy service reads /etc/envoy, and the consuming charm pushes config
+    # and certs there through Pebble: own the directory as _daemon_ (584792)
+    # with least privilege. Files keep their built modes; the binary stays
+    # root-owned.
+    permissions:
+      - {path: etc/envoy, owner: 584792, group: 584792, mode: "750"}
+      - {path: etc/envoy/*, owner: 584792, group: 584792}
   # Mirrors the packages the upstream envoy image installs (ca-certificates tzdata in
   # distribution/docker/Dockerfile-envoy); ca-certificates is covered by the ca-certs part below.
   stage-dependency-packages:
@@ -80,4 +87,7 @@ parts:
     source: https://github.com/canonical/rocks-security-manifest
     source-type: git
     source-branch: main
+    # The manifest must run after every part that stages debs or overlay
+    # packages, so the package database is complete when it runs.
+    after: [stage-dependency-packages, ca-certs]
     override-prime: gen_manifest
