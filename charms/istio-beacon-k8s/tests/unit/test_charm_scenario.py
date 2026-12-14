@@ -3,6 +3,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import ops
 import pytest
 import scenario
 from canonical_service_mesh.k8s.types.istio import AuthorizationPolicy
@@ -299,6 +300,26 @@ def test_metrics_proxy_readiness_checks_pebble_plan(
         istio_beacon_context.on.update_status(),
         state_with(scenario.Container("metrics-proxy", can_connect=False)),
     ) as manager:
+        assert manager.charm._is_metrics_proxy_ready() is False
+
+
+@patch.object(IstioBeaconCharm, "_sync_all_resources")
+def test_metrics_proxy_readiness_false_if_pebble_drops_after_can_connect(
+    mock_sync_all_resources,
+    istio_beacon_context,
+):
+    """Readiness is False, not a raised error, if Pebble drops between can_connect() and get_plan()."""
+    with istio_beacon_context(
+        istio_beacon_context.on.update_status(),
+        scenario.State(
+            relations=[],
+            leader=True,
+            planned_units=1,
+            containers=[scenario.Container("metrics-proxy", can_connect=True)],
+        ),
+    ) as manager, patch.object(
+        ops.Container, "get_plan", side_effect=pebble.ConnectionError("connection dropped")
+    ):
         assert manager.charm._is_metrics_proxy_ready() is False
 
 

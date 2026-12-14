@@ -349,7 +349,12 @@ class IstioBeaconCharm(ops.CharmBase):
         container = self.unit.get_container("metrics-proxy")
         if not container.can_connect():
             return False
-        return "metrics-proxy" in container.get_plan().services
+        try:
+            return "metrics-proxy" in container.get_plan().services
+        except ops.pebble.Error as e:
+            # can_connect() is point-in-time: a Pebble drop before get_plan() means "not ready".
+            logger.debug("metrics-proxy Pebble API dropped after can_connect check: %s", e)
+            return False
 
     def _are_authorization_policies_reconciled(self) -> bool:
         """Return True if the deployed AuthorizationPolicies match the set we should manage.
