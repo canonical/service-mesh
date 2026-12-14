@@ -10,7 +10,13 @@ from lightkube.core.exceptions import ApiError
 from lightkube.resources.autoscaling_v2 import HorizontalPodAutoscaler
 from ops import ActiveStatus, WaitingStatus, pebble
 
-from charm import IstioBeaconCharm
+from charm import (
+    STANDBY_STATUS_MESSAGE,
+    WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE,
+    WAITING_METRICS_PROXY_STATUS_MESSAGE,
+    WAITING_WAYPOINT_STATUS_MESSAGE,
+    IstioBeaconCharm,
+)
 
 
 def test_relation_changed_status():
@@ -18,7 +24,7 @@ def test_relation_changed_status():
     out = ctx.run(ctx.on.start(), scenario.State())
     # Non-leader: ops emits collect-status at the end of every hook, and the charm
     # reports the standby status from there.
-    assert out.unit_status == ActiveStatus("Backup unit; standing by for leader takeover")
+    assert out.unit_status == ActiveStatus(STANDBY_STATUS_MESSAGE)
 
 
 @pytest.mark.parametrize("planned_units", [1, 3, 5])
@@ -146,7 +152,7 @@ def test_collect_status_reports_waiting_when_waypoint_not_ready(
     """collect-status reports waiting while the waypoint deployment is not ready."""
     state = scenario.State(relations=[], leader=True, planned_units=1)
     result = istio_beacon_context.run(istio_beacon_context.on.collect_unit_status(), state)
-    assert result.unit_status == WaitingStatus("Waiting for the waypoint deployment to be ready")
+    assert result.unit_status == WaitingStatus(WAITING_WAYPOINT_STATUS_MESSAGE)
 
 
 @patch.object(IstioBeaconCharm, "_is_waypoint_deployment_ready", return_value=True)
@@ -159,7 +165,7 @@ def test_collect_status_reports_waiting_when_metrics_proxy_missing(
     """collect-status reports waiting when the metrics proxy Pebble service is not set up."""
     state = scenario.State(relations=[], leader=True, planned_units=1)
     result = istio_beacon_context.run(istio_beacon_context.on.collect_unit_status(), state)
-    assert result.unit_status == WaitingStatus("Waiting for the metrics proxy service")
+    assert result.unit_status == WaitingStatus(WAITING_METRICS_PROXY_STATUS_MESSAGE)
 
 
 @patch.object(IstioBeaconCharm, "_is_waypoint_deployment_ready", return_value=True)
@@ -174,9 +180,7 @@ def test_collect_status_reports_waiting_when_policies_not_reconciled(
     """collect-status reports waiting when the AuthorizationPolicies are not reconciled."""
     state = scenario.State(relations=[], leader=True, planned_units=1)
     result = istio_beacon_context.run(istio_beacon_context.on.collect_unit_status(), state)
-    assert result.unit_status == WaitingStatus(
-        "Waiting for authorization policies to be reconciled"
-    )
+    assert result.unit_status == WaitingStatus(WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE)
 
 
 @patch.object(IstioBeaconCharm, "_is_waypoint_deployment_ready", return_value=True)
@@ -202,7 +206,7 @@ def test_collect_status_non_leader_standby(
     """collect-status reports the standby message on non-leader units."""
     state = scenario.State(relations=[], leader=False, planned_units=1)
     result = istio_beacon_context.run(istio_beacon_context.on.collect_unit_status(), state)
-    assert result.unit_status == ActiveStatus("Backup unit; standing by for leader takeover")
+    assert result.unit_status == ActiveStatus(STANDBY_STATUS_MESSAGE)
 
 
 @patch.object(IstioBeaconCharm, "_is_waypoint_deployment_ready", return_value=True)
