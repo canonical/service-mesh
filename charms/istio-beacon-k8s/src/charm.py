@@ -83,7 +83,7 @@ WAYPOINT_RESOURCE_TYPES = {
 
 # Unit status messages reported by the collect-status hook.
 STANDBY_STATUS_MESSAGE = "Backup unit; standing by for leader takeover"
-WAITING_WAYPOINT_STATUS_MESSAGE = "Waiting for the waypoint deployment to be ready"
+WAITING_WAYPOINT_STATUS_MESSAGE = "Waypoint deployment not yet ready"
 WAITING_METRICS_PROXY_STATUS_MESSAGE = "Waiting for the metrics proxy service"
 WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Waiting for authorization policies to be reconciled"
 
