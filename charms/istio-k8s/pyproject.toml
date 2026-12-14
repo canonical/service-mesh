@@ -24,6 +24,7 @@ dev = [
     "pytest-mock",
     "ops[testing]",
     "jinja2",
+    # Pinning to <2 because jubilant 2 potentially results in too long model names
     "jubilant>=1.8,<2",
     "pytest-jubilant>=2,<3",
     "tenacity",
