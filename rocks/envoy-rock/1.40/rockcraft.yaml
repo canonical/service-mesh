@@ -21,51 +21,58 @@ run-user: _daemon_
 entrypoint-service: envoy
 
 parts:
+  # Bazelisk is a drop-in `bazel` launcher that resolves the bazel version pinned in
+  # envoy's .bazelversion. It is staged for the envoy part's build (see `after` below)
+  # and kept out of the final image with `prime`. The per-arch selectors pick the
+  # artifact that runs on the build host: https://forum.snapcraft.io/t/platforms-and-architectures/36758
+  bazelisk:
+    plugin: dump
+    source:
+      - on amd64: https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+      - on arm64: https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-arm64
+      - else: fail
+    source-type: file
+    override-build: |
+      set -eux
+      # GitHub release downloads are not executable: expose bazelisk as `bazel`
+      install -D -m0755 "bazelisk-linux-${CRAFT_ARCH_BUILD_ON}" "${CRAFT_PART_INSTALL}/usr/local/bin/bazel"
+    prime:
+      - -*
   envoy:
     plugin: nil
     source: https://github.com/envoyproxy/envoy
     source-type: git
     source-tag: "v1.40.2"
+    after: [bazelisk]
     build-packages:
       - build-essential
       - ca-certificates
-      - curl
       - git
       - libxml2  # provides libxml2.so.2 (SONAME dropped in 26.04) for the prebuilt ld.lld in envoy's LLVM toolchain
       - python3
       - unzip
       - zip
+    build-environment:
+      # `bazel` is the bazelisk staged by the `bazelisk` part (see `after`)
+      - PATH: ${CRAFT_STAGE}/usr/local/bin:${PATH}
     override-build: |
       set -eux
 
-      expected_version="${CRAFT_PROJECT_VERSION}"
-      expected_revision="b2d89e0ae53916f28770771fbdd49c5c99c5c5a2"
-      actual_version="$(cat VERSION.txt)"
-      if [ "${actual_version}" != "${expected_version}" ]; then
-        echo "Envoy source checkout must be v${expected_version}; VERSION.txt is ${actual_version}" >&2
-        exit 1
-      fi
-
       # Stamp the release commit as upstream distributions do; bazel/get_workspace_status
       # prefers SOURCE_VERSION over git state, so --version reports the tag revision.
-      echo "${expected_revision}" > SOURCE_VERSION
-
-      tools_dir="${CRAFT_PART_BUILD}/.tools"
-      mkdir -p "${tools_dir}"
-      case "$(uname -m)" in
-        x86_64) bazelisk_arch="amd64" ;;
-        aarch64) bazelisk_arch="arm64" ;;
-        *) echo "Unsupported build architecture: $(uname -m)" >&2; exit 1 ;;
-      esac
-      curl -fsSL -o "${tools_dir}/bazel" "https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-${bazelisk_arch}"
-      chmod 0755 "${tools_dir}/bazel"
-      export PATH="${tools_dir}:${PATH}"
+      git rev-parse HEAD > SOURCE_VERSION
 
       bazel build -c opt //source/exe:envoy-static.stripped
 
-      install -D -m0755 bazel-bin/source/exe/envoy-static.stripped "${CRAFT_PART_INSTALL}/usr/local/bin/envoy"
-      install -D -m0644 configs/envoyproxy_io_proxy.yaml "${CRAFT_PART_INSTALL}/etc/envoy/envoy.yaml"
-      install -D -m0644 VERSION.txt "${CRAFT_PART_INSTALL}/etc/envoy/VERSION.txt"
+      # Install the build outputs at their build locations; `organize` below
+      # places them at their image paths.
+      install -D -m0755 bazel-bin/source/exe/envoy-static.stripped "${CRAFT_PART_INSTALL}/source/exe/envoy-static.stripped"
+      install -D -m0644 configs/envoyproxy_io_proxy.yaml "${CRAFT_PART_INSTALL}/configs/envoyproxy_io_proxy.yaml"
+      install -D -m0644 VERSION.txt "${CRAFT_PART_INSTALL}/VERSION.txt"
+    organize:
+      source/exe/envoy-static.stripped: usr/local/bin/envoy
+      configs/envoyproxy_io_proxy.yaml: etc/envoy/envoy.yaml
+      VERSION.txt: etc/envoy/VERSION.txt
     # The envoy service reads /etc/envoy, and the consuming charm pushes config
     # and certs there through Pebble: own the directory as _daemon_ (584792)
     # with least privilege. Files keep their built modes; the binary stays

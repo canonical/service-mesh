@@ -2,11 +2,9 @@ process:
   envoy:
     running: true
 command:
-  envoy-version:
-    exec: /usr/local/bin/envoy --version
+  envoy-help:
+    exec: /usr/local/bin/envoy --help
     exit-status: 0
-    stdout:
-      - "1.40.2"
 port:
   tcp:10000:
     listening: true

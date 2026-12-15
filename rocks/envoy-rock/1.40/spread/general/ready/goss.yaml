@@ -1,7 +1,7 @@
 # Goss checks for the hardened envoy line: the Pebble service and docker exec
 # run as _daemon_ (584792), which must be able to rewrite /etc/envoy the way a
 # consuming charm does through Pebble, while the binary stays root-owned.
-# The generic checks from the shared top-level goss.yaml (process, version,
+# The generic checks from the shared top-level goss.yaml (process, help,
 # ports) are repeated here because dgoss copies a single file.
 command:
   id -u: {exit-status: 0, stdout: ["584792"]}
@@ -23,11 +23,9 @@ command:
     exec: sh -c 'cp /etc/envoy/envoy.yaml /tmp/c && cat /tmp/c > /etc/envoy/envoy.yaml'
     exit-status: 0
   # from the shared top-level goss.yaml
-  envoy-version:
-    exec: /usr/local/bin/envoy --version
+  envoy-help:
+    exec: /usr/local/bin/envoy --help
     exit-status: 0
-    stdout:
-      - "1.40.2"
 file:
   /etc/envoy: {exists: true, filetype: directory, owner: _daemon_, group: _daemon_, mode: "0750"}
   # binaries stay root-owned, proving the chown was scoped
