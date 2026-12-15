@@ -591,18 +591,25 @@ def test_normalize_istio_ingress_route_http_routes_remaps_port_80_to_443():
         }
     }
 
-    # With TLS enabled, port 80 should be remapped to 443
+    # With TLS enabled, port 80 should be remapped to 443 AND redirect routes created
     routes = normalize_istio_ingress_route_http_routes(
         istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s-ui"
     )
 
-    assert len(routes) == 1
-    # Listener port should be remapped from 80 to 443
-    assert routes[0]["listener_port"] == 443
-    # Listener protocol should be HTTPS
-    assert routes[0]["listener_protocol"] == "HTTPS"
-    # Route name should reflect the remapped port
-    assert "https-443" in routes[0]["name"]
+    # Should have 2 routes: redirect (port 80) + backend (port 443)
+    assert len(routes) == 2
+
+    # Find redirect route (port 80, HTTP)
+    redirect_routes = [r for r in routes if r["listener_port"] == 80]
+    assert len(redirect_routes) == 1
+    assert redirect_routes[0]["listener_protocol"] == "HTTP"
+    assert "http-80" in redirect_routes[0]["name"]
+
+    # Find backend route (port 443, HTTPS)
+    backend_routes = [r for r in routes if r["listener_port"] == 443]
+    assert len(backend_routes) == 1
+    assert backend_routes[0]["listener_protocol"] == "HTTPS"
+    assert "https-443" in backend_routes[0]["name"]
 
 
 def test_normalize_istio_ingress_route_grpc_routes_remaps_port_80_to_443():
@@ -631,18 +638,25 @@ def test_normalize_istio_ingress_route_grpc_routes_remaps_port_80_to_443():
         }
     }
 
-    # With TLS enabled, port 80 should be remapped to 443
+    # With TLS enabled, port 80 should be remapped to 443 AND redirect routes created
     routes = normalize_istio_ingress_route_grpc_routes(
         istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s"
     )
 
-    assert len(routes) == 1
-    # Listener port should be remapped from 80 to 443
-    assert routes[0]["listener_port"] == 443
-    # Listener protocol should be HTTPS
-    assert routes[0]["listener_protocol"] == "HTTPS"
-    # Route name should reflect the remapped port
-    assert "https-443" in routes[0]["name"]
+    # Should have 2 routes: redirect (port 80) + backend (port 443)
+    assert len(routes) == 2
+
+    # Find redirect route (port 80, HTTP)
+    redirect_routes = [r for r in routes if r["listener_port"] == 80]
+    assert len(redirect_routes) == 1
+    assert redirect_routes[0]["listener_protocol"] == "HTTP"
+    assert "http-80" in redirect_routes[0]["name"]
+
+    # Find backend route (port 443, HTTPS)
+    backend_routes = [r for r in routes if r["listener_port"] == 443]
+    assert len(backend_routes) == 1
+    assert backend_routes[0]["listener_protocol"] == "HTTPS"
+    assert "https-443" in backend_routes[0]["name"]
 
 
 
