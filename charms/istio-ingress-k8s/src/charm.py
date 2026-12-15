@@ -1042,7 +1042,7 @@ class IstioIngressCharm(CharmBase):
 
         application_route_data, istio_ingress_route_configs = self._fetch_all_routes()
 
-        unique_listeners, listener_conflicts, all_apps_to_clear = (
+        unique_listeners, listener_conflicts, valid_http_routes, valid_grpc_routes, all_apps_to_clear = (
             self._normalize_and_validate_routes_and_listeners(
                 application_route_data, istio_ingress_route_configs
             )
@@ -1051,10 +1051,6 @@ class IstioIngressCharm(CharmBase):
         if listener_conflicts:
             self._handle_listener_conflicts(listener_conflicts)
             return
-
-        valid_http_routes, valid_grpc_routes = self._deduplicate_all_routes(
-            application_route_data, istio_ingress_route_configs, all_apps_to_clear
-        )
 
         unauthenticated_paths = self._extract_unauthenticated_paths(
             application_route_data, istio_ingress_route_configs
@@ -1104,7 +1100,7 @@ class IstioIngressCharm(CharmBase):
         """Normalize routes and listeners from all sources and check for conflicts.
 
         Returns:
-            Tuple of (unique_listeners, listener_conflicts, all_apps_to_clear)
+            Tuple of (unique_listeners, listener_conflicts, valid_http_routes, valid_grpc_routes, all_apps_to_clear)
         """
         tls_secret_name = self._certificate_secret_name if self._is_tls_available() else None
 
@@ -1140,7 +1136,7 @@ class IstioIngressCharm(CharmBase):
             application_route_data, istio_ingress_route_configs, all_apps_to_clear
         )
 
-        return unique_listeners, listener_conflicts, all_apps_to_clear
+        return unique_listeners, listener_conflicts, valid_http_routes, valid_grpc_routes, all_apps_to_clear
 
     def _handle_listener_conflicts(self, listener_conflicts):
         """Handle listener conflicts by logging and setting BlockedStatus."""
@@ -1151,23 +1147,6 @@ class IstioIngressCharm(CharmBase):
         conflict_msg = f"Listener conflicts detected on {'; '.join(conflict_details)}"
         logger.error(conflict_msg)
         self.unit.status = BlockedStatus(conflict_msg)
-
-    def _deduplicate_all_routes(self, application_route_data, istio_ingress_route_configs, all_apps_to_clear):
-        """Get deduplicated HTTP and gRPC routes.
-
-        Returns:
-            Tuple of (valid_http_routes, valid_grpc_routes)
-        """
-        ipa_http_routes = self._get_normalized_ipa_routes()
-        istio_http_routes, istio_grpc_routes = self._get_normalized_istio_routes()
-
-        http_routes = ipa_http_routes + istio_http_routes
-        grpc_routes = istio_grpc_routes
-
-        valid_http_routes, _ = deduplicate_http_routes(http_routes)
-        valid_grpc_routes, _ = deduplicate_grpc_routes(grpc_routes)
-
-        return valid_http_routes, valid_grpc_routes
 
     def _extract_unauthenticated_paths(self, application_route_data, istio_ingress_route_configs):
         """Extract unauthenticated paths from all sources."""
