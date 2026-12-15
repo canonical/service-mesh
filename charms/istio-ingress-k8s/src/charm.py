@@ -102,7 +102,6 @@ from utils import (
     clear_conflicting_routes,
     deduplicate_grpc_routes,
     deduplicate_http_routes,
-    deduplicate_listeners,
     get_relation_by_name_and_app,
     get_unauthenticated_paths,
     get_unauthenticated_paths_from_istio_ingress_route_configs,
@@ -681,7 +680,7 @@ class IstioIngressCharm(CharmBase):
         )
         gateway_resource = RESOURCE_TYPES["Gateway"]
         return gateway_resource(
-            metadata=ObjectMeta.from_dict(gateway.metadata.model_dump()),
+            metadata=ObjectMeta.from_dict(gateway.metadata.model_dump()),  # type: ignore[arg-type]
             spec=gateway.spec.model_dump(exclude_none=True),
         )
 
@@ -1032,23 +1031,81 @@ class IstioIngressCharm(CharmBase):
         if not self.unit.is_leader():
             return
 
-        # Check authentication configuration.
         auth_decisions_address = self._get_oauth_decisions_address()
         forward_auth_headers = self._get_forward_auth_headers()
 
-        # Publish or clear the auth_decisions_address in ingress-config, if related.
         self._sync_ingress_config_relation(auth_decisions_address, forward_auth_headers)
 
-        # If auth relation exists but no decisions address, remove gateway.
         if self.model.get_relation(FORWARD_AUTH_RELATION) and not auth_decisions_address:
             self._remove_gateway_resources()
             return
 
-        # Fetch raw route data from both IPA and istio-ingress-route
+        application_route_data, istio_ingress_route_configs = self._fetch_all_routes()
+
+        unique_listeners, listener_conflicts, all_apps_to_clear = (
+            self._normalize_and_validate_routes_and_listeners(
+                application_route_data, istio_ingress_route_configs
+            )
+        )
+
+        if listener_conflicts:
+            self._handle_listener_conflicts(listener_conflicts)
+            return
+
+        valid_http_routes, valid_grpc_routes = self._deduplicate_all_routes(
+            application_route_data, istio_ingress_route_configs, all_apps_to_clear
+        )
+
+        unauthenticated_paths = self._extract_unauthenticated_paths(
+            application_route_data, istio_ingress_route_configs
+        )
+
+        if not self._sync_auth_configuration(auth_decisions_address, unauthenticated_paths):
+            return
+
+        self._sync_gateway_resources(unique_listeners)
+        if not self._is_ready():
+            return
+
+        if not self._ingress_url:
+            return
+
+        self.upstream_ingress.provide_ingress_requirements(
+            **self._generate_upstream_ingress_route_configuration()
+        )
+
+        try:
+            self._sync_ingress_resources(
+                http_routes=valid_http_routes, grpc_routes=valid_grpc_routes
+            )
+        except ApiError as e:
+            logger.error("Ingress sync failed: %s", e)
+            raise e
+
+        self._publish_routes_to_ingressed_applications(application_route_data)
+        self._publish_istio_ingress_route_data(istio_ingress_route_configs, all_apps_to_clear)
+        self._setup_proxy_pebble_service()
+        self._update_forward_auth_relation(application_route_data)
+        self._publish_gateway_metadata()
+
+        logger.info(
+            "Requesting CertHandler inspect certs to decide if our CSR has changed and we should re-request"
+        )
+        self.on.refresh_certs.emit()
+
+
+    def _fetch_all_routes(self):
+        """Fetch raw route data from both IPA and istio-ingress-route relations."""
         application_route_data = self._get_routes()
         istio_ingress_route_configs = self._get_istio_ingress_route_configs()
+        return application_route_data, istio_ingress_route_configs
 
-        # Normalize data to common intermediate formats
+    def _normalize_and_validate_routes_and_listeners(self, application_route_data, istio_ingress_route_configs):
+        """Normalize routes and listeners from all sources and check for conflicts.
+
+        Returns:
+            Tuple of (unique_listeners, listener_conflicts, all_apps_to_clear)
+        """
         tls_secret_name = self._certificate_secret_name if self._is_tls_available() else None
 
         # Normalize listeners from both sources
@@ -1073,19 +1130,9 @@ class IstioIngressCharm(CharmBase):
         # Check for conflicting listeners (HTTP and HTTPS on the same port)
         unique_listeners, listener_conflicts = check_listener_conflicts(listeners)
 
-        # Log conflicts and set BlockedStatus if any are found
-        if listener_conflicts:
-            conflict_details = []
-            for port, apps in listener_conflicts:
-                apps_list = sorted(apps)
-                conflict_details.append(f"port {port} (apps: {', '.join(apps_list)})")
-            conflict_msg = f"Listener conflicts detected on {'; '.join(conflict_details)}"
-            logger.error(conflict_msg)
-            self.unit.status = BlockedStatus(conflict_msg)
-            return
-
+        # Deduplicate routes
         valid_http_routes, http_apps_to_clear = deduplicate_http_routes(http_routes)
-        valid_grpc_routes, grpc_apps_to_clear = deduplicate_grpc_routes(grpc_routes)  # ipa relation doesnt support grpc routes.
+        valid_grpc_routes, grpc_apps_to_clear = deduplicate_grpc_routes(grpc_routes)
 
         # Clear conflicts from original structures (needed for publishing back to apps)
         all_apps_to_clear = http_apps_to_clear | grpc_apps_to_clear
@@ -1093,75 +1140,68 @@ class IstioIngressCharm(CharmBase):
             application_route_data, istio_ingress_route_configs, all_apps_to_clear
         )
 
-        # Extract unauthenticated paths (still uses original cleared structures)
+        return unique_listeners, listener_conflicts, all_apps_to_clear
+
+    def _handle_listener_conflicts(self, listener_conflicts):
+        """Handle listener conflicts by logging and setting BlockedStatus."""
+        conflict_details = []
+        for port, apps in listener_conflicts:
+            apps_list = sorted(apps)
+            conflict_details.append(f"port {port} (apps: {', '.join(apps_list)})")
+        conflict_msg = f"Listener conflicts detected on {'; '.join(conflict_details)}"
+        logger.error(conflict_msg)
+        self.unit.status = BlockedStatus(conflict_msg)
+
+    def _deduplicate_all_routes(self, application_route_data, istio_ingress_route_configs, all_apps_to_clear):
+        """Get deduplicated HTTP and gRPC routes.
+
+        Returns:
+            Tuple of (valid_http_routes, valid_grpc_routes)
+        """
+        ipa_http_routes = self._get_normalized_ipa_routes()
+        istio_http_routes, istio_grpc_routes = self._get_normalized_istio_routes()
+
+        http_routes = ipa_http_routes + istio_http_routes
+        grpc_routes = istio_grpc_routes
+
+        valid_http_routes, _ = deduplicate_http_routes(http_routes)
+        valid_grpc_routes, _ = deduplicate_grpc_routes(grpc_routes)
+
+        return valid_http_routes, valid_grpc_routes
+
+    def _extract_unauthenticated_paths(self, application_route_data, istio_ingress_route_configs):
+        """Extract unauthenticated paths from all sources."""
         unauthenticated_paths = get_unauthenticated_paths(application_route_data)
         unauthenticated_paths.extend(
             get_unauthenticated_paths_from_istio_ingress_route_configs(
                 istio_ingress_route_configs
             )
         )
+        return unauthenticated_paths
 
-        # Synchronize external authorization configuration.
+    def _sync_auth_configuration(self, auth_decisions_address: Optional[str], unauthenticated_paths: List[str]) -> bool:
+        """Synchronize authentication configuration.
+
+        Returns:
+            False if gateway should be removed and sync stopped, True to continue.
+        """
         if not self.ingress_config.is_ready() and auth_decisions_address:
             self._remove_gateway_resources()
-            return
+            return False
+
         self._sync_ext_authz_auth_policy(auth_decisions_address, unauthenticated_paths)
         self._sync_external_traffic_auth_policy()
         self._sync_request_authentication()
         self._sync_deny_auth_policy()
+        return True
 
-        # Reconcile HPA and gateway resources
-
-        self._sync_gateway_resources(unique_listeners)
-        if not self._is_ready():
-            return
-
-        # Validate external hostname.
-        if not self._ingress_url:
-            return
-
-        # Update upstream ingress relation with current host, port, and scheme.
-        # This ensures the upstream always has fresh data about how to reach this gateway.
-        # No-op if no upstream ingress is related.
-        self.upstream_ingress.provide_ingress_requirements(
-            **self._generate_upstream_ingress_route_configuration()
-        )
-
-        # Synchronize ingress resources
-        try:
-            self._sync_ingress_resources(
-                http_routes=valid_http_routes, grpc_routes=valid_grpc_routes
-            )
-        except ApiError as e:
-            logger.error("Ingress sync failed: %s", e)
-            raise e
-
-        # Publish route information to ingressed applications (IPA)
-        self._publish_routes_to_ingressed_applications(application_route_data)
-
-        # Publish istio-ingress-route data (external_host + tls_enabled) to apps without conflicts
-        self._publish_istio_ingress_route_data(istio_ingress_route_configs, all_apps_to_clear)
-
-        # Set up the proxy service.
-        self._setup_proxy_pebble_service()
-
-        # Update forward auth relation data with ingressed apps.
+    def _update_forward_auth_relation(self, application_route_data):
+        """Update forward auth relation data with ingressed apps."""
         if self.model.get_relation(FORWARD_AUTH_RELATION):
             ingressed_apps = [app for app, _ in application_route_data.keys()]
             self.forward_auth.update_requirer_relation_data(
                 ForwardAuthRequirerConfig(ingress_app_names=ingressed_apps)
             )
-
-        # Publish gateway metadata to related charms
-        self._publish_gateway_metadata()
-
-        # Request certificate inspection.
-        # Request a cert refresh in case configuration has changed
-        # The cert handler will only refresh if it detects a meaningful change
-        logger.info(
-            "Requesting CertHandler inspect certs to decide if our CSR has changed and we should re-request"
-        )
-        self.on.refresh_certs.emit()
 
     def _on_collect_status(self, event: CollectStatusEvent):
         """Collect unit status from sub-collectors."""
@@ -1574,7 +1614,7 @@ class IstioIngressCharm(CharmBase):
             httproute_lk_resource = RESOURCE_TYPES["HTTPRoute"]
             httproutes.append(
                 httproute_lk_resource(
-                    metadata=ObjectMeta.from_dict(http_route_resource.metadata.model_dump()),
+                    metadata=ObjectMeta.from_dict(http_route_resource.metadata.model_dump()),  # type: ignore[arg-type]
                     spec=http_route_resource.spec.model_dump(exclude_none=True),
                 )
             )
@@ -1626,7 +1666,7 @@ class IstioIngressCharm(CharmBase):
             grpcroute_lk_resource = RESOURCE_TYPES["GRPCRoute"]
             grpcroutes.append(
                 grpcroute_lk_resource(
-                    metadata=ObjectMeta.from_dict(grpc_route_resource.metadata.model_dump()),
+                    metadata=ObjectMeta.from_dict(grpc_route_resource.metadata.model_dump()),  # type: ignore[arg-type]
                     spec=grpc_route_resource.spec.model_dump(exclude_none=True),
                 )
             )

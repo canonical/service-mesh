@@ -292,7 +292,7 @@ def test_clear_conflicting_routes():
 def test_check_listener_conflicts_detects_http_https_conflict():
     """Test that check_listener_conflicts detects when both HTTP and HTTPS are on the same port."""
     from utils import check_listener_conflicts
-    
+
     listeners = [
         {
             "port": 443,
@@ -307,9 +307,9 @@ def test_check_listener_conflicts_detects_http_https_conflict():
             "source_app": "kubeflow-dashboard",
         },
     ]
-    
+
     unique_listeners, conflicts = check_listener_conflicts(listeners)
-    
+
     # Should detect conflict on port 443
     assert len(conflicts) == 1
     conflict_port, conflict_apps = list(conflicts)[0]
@@ -322,7 +322,7 @@ def test_check_listener_conflicts_detects_http_https_conflict():
 def test_check_listener_conflicts_allows_same_protocol_on_same_port():
     """Test that check_listener_conflicts allows multiple apps with the same protocol on the same port."""
     from utils import check_listener_conflicts
-    
+
     listeners = [
         {
             "port": 443,
@@ -337,9 +337,9 @@ def test_check_listener_conflicts_allows_same_protocol_on_same_port():
             "source_app": "app2",
         },
     ]
-    
+
     unique_listeners, conflicts = check_listener_conflicts(listeners)
-    
+
     # No conflicts: both use HTTPS on port 443
     assert len(conflicts) == 0
     # Listeners should be deduplicated
@@ -349,7 +349,7 @@ def test_check_listener_conflicts_allows_same_protocol_on_same_port():
 def test_check_listener_conflicts_no_conflicts():
     """Test that check_listener_conflicts returns no conflicts when listeners are compatible."""
     from utils import check_listener_conflicts
-    
+
     listeners = [
         {
             "port": 80,
@@ -370,9 +370,9 @@ def test_check_listener_conflicts_no_conflicts():
             "source_app": "app2",
         },
     ]
-    
+
     unique_listeners, conflicts = check_listener_conflicts(listeners)
-    
+
     # No conflicts: each port has only one protocol
     assert len(conflicts) == 0
     assert len(unique_listeners) == 3

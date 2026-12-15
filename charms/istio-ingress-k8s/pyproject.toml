@@ -23,7 +23,7 @@ dev = [
     # Linting
     "ruff",
     # Static
-    "pyright",
+    "pyright[nodejs]",
     # Unit
     "pytest",
     "coverage[toml]",
