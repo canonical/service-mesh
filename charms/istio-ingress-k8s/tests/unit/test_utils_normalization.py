@@ -479,3 +479,168 @@ def test_without_port_443_no_443_noop():
 
     assert without_port_443(listeners, port_of=lambda item: item["port"]) == listeners
     assert without_port_443(http_routes, port_of=lambda item: item["listener_port"]) == http_routes
+
+
+def test_normalize_istio_ingress_route_listeners_with_tls_remaps_port_80_to_443():
+    """Test that standard port 80 is remapped to 443 when TLS is enabled."""
+    # Unauthenticated services request port 80
+    unauthenticated_listener = Listener(port=80, protocol=ProtocolType.HTTP)
+    
+    istio_ingress_route_configs = {
+        ("dex-auth", "istio-ingress-route-unauthenticated"): {
+            "config": IstioIngressRouteConfig(
+                model="kubeflow",
+                listeners=[unauthenticated_listener],
+                http_routes=[],
+                grpc_routes=[],
+            )
+        }
+    }
+    
+    # With TLS enabled, port 80 should be remapped to 443
+    listeners = normalize_istio_ingress_route_listeners(
+        istio_ingress_route_configs, tls_secret_name="my-tls-secret"
+    )
+    
+    assert len(listeners) == 1
+    # Port should be remapped from 80 to 443
+    assert listeners[0]["port"] == 443
+    # Protocol should be upgraded to HTTPS
+    assert listeners[0]["gateway_protocol"] == "HTTPS"
+    assert listeners[0]["tls_secret_name"] == "my-tls-secret"
+    assert listeners[0]["source_app"] == "dex-auth"
+
+
+def test_normalize_istio_ingress_route_listeners_without_tls_keeps_port_80():
+    """Test that standard port 80 is kept when TLS is not enabled."""
+    unauthenticated_listener = Listener(port=80, protocol=ProtocolType.HTTP)
+    
+    istio_ingress_route_configs = {
+        ("dex-auth", "istio-ingress-route-unauthenticated"): {
+            "config": IstioIngressRouteConfig(
+                model="kubeflow",
+                listeners=[unauthenticated_listener],
+                http_routes=[],
+                grpc_routes=[],
+            )
+        }
+    }
+    
+    # Without TLS, port 80 should stay as 80
+    listeners = normalize_istio_ingress_route_listeners(
+        istio_ingress_route_configs, tls_secret_name=None
+    )
+    
+    assert len(listeners) == 1
+    assert listeners[0]["port"] == 80
+    assert listeners[0]["gateway_protocol"] == "HTTP"
+    assert listeners[0]["tls_secret_name"] is None
+
+
+def test_normalize_istio_ingress_route_listeners_non_standard_port_unchanged():
+    """Test that non-standard ports are not remapped when TLS is enabled."""
+    # Service on custom port 8080
+    custom_listener = Listener(port=8080, protocol=ProtocolType.HTTP)
+    
+    istio_ingress_route_configs = {
+        ("myapp", "istio-ingress-route"): {
+            "config": IstioIngressRouteConfig(
+                model="default",
+                listeners=[custom_listener],
+                http_routes=[],
+                grpc_routes=[],
+            )
+        }
+    }
+    
+    # Non-standard port should not be remapped
+    listeners = normalize_istio_ingress_route_listeners(
+        istio_ingress_route_configs, tls_secret_name="my-tls-secret"
+    )
+    
+    assert len(listeners) == 1
+    # Port 8080 should remain unchanged
+    assert listeners[0]["port"] == 8080
+    # Protocol should be upgraded to HTTPS
+    assert listeners[0]["gateway_protocol"] == "HTTPS"
+
+
+def test_normalize_istio_ingress_route_http_routes_remaps_port_80_to_443():
+    """Test that HTTP routes with port 80 are remapped to 443 when TLS is enabled."""
+    listener = Listener(port=80, protocol=ProtocolType.HTTP)
+    
+    istio_ingress_route_configs = {
+        ("dex-auth", "istio-ingress-route-unauthenticated"): {
+            "config": IstioIngressRouteConfig(
+                model="kubeflow",
+                listeners=[listener],
+                http_routes=[
+                    LibHTTPRoute(
+                        name="dex-route",
+                        listener=listener,
+                        backends=[LibBackendRef(service="dex", port=5556)],
+                        matches=[
+                            LibHTTPRouteMatch(
+                                path=LibHTTPPathMatch(type="PathPrefix", value="/dex/")
+                            )
+                        ],
+                    )
+                ],
+                grpc_routes=[],
+            )
+        }
+    }
+    
+    # With TLS enabled, port 80 should be remapped to 443
+    routes = normalize_istio_ingress_route_http_routes(
+        istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s-ui"
+    )
+    
+    assert len(routes) == 1
+    # Listener port should be remapped from 80 to 443
+    assert routes[0]["listener_port"] == 443
+    # Listener protocol should be HTTPS
+    assert routes[0]["listener_protocol"] == "HTTPS"
+    # Route name should reflect the remapped port
+    assert "https-443" in routes[0]["name"]
+
+
+def test_normalize_istio_ingress_route_grpc_routes_remaps_port_80_to_443():
+    """Test that gRPC routes with port 80 are remapped to 443 when TLS is enabled."""
+    listener = Listener(port=80, protocol=ProtocolType.GRPC)
+    
+    istio_ingress_route_configs = {
+        ("mygrpc", "istio-ingress-route"): {
+            "config": IstioIngressRouteConfig(
+                model="default",
+                listeners=[listener],
+                http_routes=[],
+                grpc_routes=[
+                    LibGRPCRoute(
+                        name="grpc-route",
+                        listener=listener,
+                        backends=[LibBackendRef(service="grpc-svc", port=50051)],
+                        matches=[
+                            LibGRPCRouteMatch(
+                                method=GRPCMethodMatch(service="TestService", method="Test")
+                            )
+                        ],
+                    )
+                ],
+            )
+        }
+    }
+    
+    # With TLS enabled, port 80 should be remapped to 443
+    routes = normalize_istio_ingress_route_grpc_routes(
+        istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s"
+    )
+    
+    assert len(routes) == 1
+    # Listener port should be remapped from 80 to 443
+    assert routes[0]["listener_port"] == 443
+    # Listener protocol should be HTTPS
+    assert routes[0]["listener_protocol"] == "HTTPS"
+    # Route name should reflect the remapped port
+    assert "https-443" in routes[0]["name"]
+

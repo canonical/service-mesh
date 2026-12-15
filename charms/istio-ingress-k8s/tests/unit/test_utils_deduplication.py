@@ -287,3 +287,93 @@ def test_clear_conflicting_routes():
 
     assert len(istio_ingress_route_configs[("app3", "istio-ingress-route")]["config"].http_routes) == 0
     assert len(istio_ingress_route_configs[("app4", "istio-ingress-route")]["config"].http_routes) == 1
+
+
+def test_check_listener_conflicts_detects_http_https_conflict():
+    """Test that check_listener_conflicts detects when both HTTP and HTTPS are on the same port."""
+    from utils import check_listener_conflicts
+    
+    listeners = [
+        {
+            "port": 443,
+            "gateway_protocol": "HTTP",
+            "tls_secret_name": None,
+            "source_app": "dex-auth",
+        },
+        {
+            "port": 443,
+            "gateway_protocol": "HTTPS",
+            "tls_secret_name": "tls-secret",
+            "source_app": "kubeflow-dashboard",
+        },
+    ]
+    
+    unique_listeners, conflicts = check_listener_conflicts(listeners)
+    
+    # Should detect conflict on port 443
+    assert len(conflicts) == 1
+    conflict_port, conflict_apps = list(conflicts)[0]
+    assert conflict_port == 443
+    # Both apps should be in the conflict
+    assert "dex-auth" in conflict_apps
+    assert "kubeflow-dashboard" in conflict_apps
+
+
+def test_check_listener_conflicts_allows_same_protocol_on_same_port():
+    """Test that check_listener_conflicts allows multiple apps with the same protocol on the same port."""
+    from utils import check_listener_conflicts
+    
+    listeners = [
+        {
+            "port": 443,
+            "gateway_protocol": "HTTPS",
+            "tls_secret_name": "tls-secret",
+            "source_app": "app1",
+        },
+        {
+            "port": 443,
+            "gateway_protocol": "HTTPS",
+            "tls_secret_name": "tls-secret",
+            "source_app": "app2",
+        },
+    ]
+    
+    unique_listeners, conflicts = check_listener_conflicts(listeners)
+    
+    # No conflicts: both use HTTPS on port 443
+    assert len(conflicts) == 0
+    # Listeners should be deduplicated
+    assert len(unique_listeners) == 1
+
+
+def test_check_listener_conflicts_no_conflicts():
+    """Test that check_listener_conflicts returns no conflicts when listeners are compatible."""
+    from utils import check_listener_conflicts
+    
+    listeners = [
+        {
+            "port": 80,
+            "gateway_protocol": "HTTP",
+            "tls_secret_name": None,
+            "source_app": "app1",
+        },
+        {
+            "port": 443,
+            "gateway_protocol": "HTTPS",
+            "tls_secret_name": "tls-secret",
+            "source_app": "app1",
+        },
+        {
+            "port": 8080,
+            "gateway_protocol": "HTTP",
+            "tls_secret_name": None,
+            "source_app": "app2",
+        },
+    ]
+    
+    unique_listeners, conflicts = check_listener_conflicts(listeners)
+    
+    # No conflicts: each port has only one protocol
+    assert len(conflicts) == 0
+    assert len(unique_listeners) == 3
+

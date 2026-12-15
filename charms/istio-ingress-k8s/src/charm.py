@@ -98,6 +98,7 @@ from utils import (
     HTTPRoute,
     RefreshCerts,
     RouteInfo,
+    check_listener_conflicts,
     clear_conflicting_routes,
     deduplicate_grpc_routes,
     deduplicate_http_routes,
@@ -1069,8 +1070,20 @@ class IstioIngressCharm(CharmBase):
             http_routes = without_port_443(http_routes, port_of=lambda item: item["listener_port"])
             grpc_routes = without_port_443(grpc_routes, port_of=lambda item: item["listener_port"])
 
-        # Merge and deduplicate using source-agnostic functions
-        unique_listeners = deduplicate_listeners(listeners)
+        # Check for conflicting listeners (HTTP and HTTPS on the same port)
+        unique_listeners, listener_conflicts = check_listener_conflicts(listeners)
+
+        # Log conflicts and set BlockedStatus if any are found
+        if listener_conflicts:
+            conflict_details = []
+            for port, apps in listener_conflicts:
+                apps_list = sorted(apps)
+                conflict_details.append(f"port {port} (apps: {', '.join(apps_list)})")
+            conflict_msg = f"Listener conflicts detected on {'; '.join(conflict_details)}"
+            logger.error(conflict_msg)
+            self.unit.status = BlockedStatus(conflict_msg)
+            return
+
         valid_http_routes, http_apps_to_clear = deduplicate_http_routes(http_routes)
         valid_grpc_routes, grpc_apps_to_clear = deduplicate_grpc_routes(grpc_routes)  # ipa relation doesnt support grpc routes.
 

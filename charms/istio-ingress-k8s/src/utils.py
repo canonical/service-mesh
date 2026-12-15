@@ -123,6 +123,27 @@ class GRPCRoute(TypedDict):
 # ============================================================================
 # Adapters
 # ============================================================================
+def _map_standard_port_when_tls_enabled(port: int, tls_enabled: bool) -> int:
+    """Map standard ports to their HTTPS equivalents when TLS is enabled.
+
+    When TLS is enabled, unauthenticated services that request port 80 should
+    be remapped to port 443 to avoid listener conflicts. This ensures they share
+    the same listener as authenticated services.
+
+    Non-standard ports (e.g., 8080) are left untouched.
+
+    Args:
+        port: Original port number
+        tls_enabled: Whether TLS is enabled
+
+    Returns:
+        Mapped port (443 if port is 80 and TLS is enabled, original port otherwise)
+    """
+    if tls_enabled and port == 80:
+        return 443
+    return port
+
+
 def normalize_ipa_listeners(tls_secret_name: Optional[str]) -> List[GatewayListener]:
     """Normalize IPA listeners to common format.
 
@@ -161,6 +182,9 @@ def normalize_istio_ingress_route_listeners(
 ) -> List[GatewayListener]:
     """Normalize istio-ingress-route listeners to common format.
 
+    When TLS is enabled, standard port 80 is remapped to 443 to avoid listener conflicts.
+    Non-standard ports are left untouched.
+
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
         tls_secret_name: Name of TLS secret if TLS is enabled
@@ -169,6 +193,7 @@ def normalize_istio_ingress_route_listeners(
         List of normalized listeners
     """
     listeners: List[GatewayListener] = []
+    tls_enabled = tls_secret_name is not None
 
     for (app_name, relation_name), config_data in istio_ingress_route_configs.items():
         config = config_data["config"]
@@ -176,6 +201,9 @@ def normalize_istio_ingress_route_listeners(
             continue
 
         for listener in config.listeners:
+            # Map standard port 80 to 443 when TLS is enabled
+            mapped_port = _map_standard_port_when_tls_enabled(listener.port, tls_enabled)
+
             # Apply TLS upgrade
             gateway_protocol = to_gateway_protocol(
                 listener.protocol, tls_enabled=tls_secret_name is not None
@@ -183,7 +211,7 @@ def normalize_istio_ingress_route_listeners(
 
             listeners.append(
                 GatewayListener(
-                    port=listener.port,
+                    port=mapped_port,
                     gateway_protocol=gateway_protocol,
                     tls_secret_name=tls_secret_name if gateway_protocol == "HTTPS" else None,
                     source_app=app_name,
@@ -347,6 +375,9 @@ def normalize_istio_ingress_route_http_routes(
     Converts library models (from istio_ingress_route relation) to charm Pydantic models (from models.py).
     This ensures complete normalization to K8s Gateway API format.
 
+    When TLS is enabled, standard port 80 is remapped to 443 to avoid listener conflicts.
+    Non-standard ports are left untouched.
+
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
         is_tls_enabled: Whether TLS is enabled
@@ -363,6 +394,9 @@ def normalize_istio_ingress_route_http_routes(
             continue
 
         for http_route in config.http_routes:
+            # Map standard port 80 to 443 when TLS is enabled
+            mapped_port = _map_standard_port_when_tls_enabled(http_route.listener.port, is_tls_enabled)
+
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
                 http_route.listener.protocol, tls_enabled=is_tls_enabled
@@ -398,13 +432,13 @@ def normalize_istio_ingress_route_http_routes(
             # Derive route name
             # Format: {app_name}-{http_route.name}-httproute-{section_name}-{ingress_app_name}
             # Example: myapp-api-route-httproute-http-8080-istio-ingress-k8s
-            section_name = f"{gateway_protocol.lower()}-{http_route.listener.port}"
+            section_name = f"{gateway_protocol.lower()}-{mapped_port}"
             route_name = f"{app_name}-{http_route.name}-httproute-{section_name}-{ingress_app_name}"
 
             routes.append(
                 HTTPRoute(
                     name=route_name,
-                    listener_port=http_route.listener.port,
+                    listener_port=mapped_port,
                     listener_protocol=gateway_protocol,
                     namespace=config.model,
                     source_app=app_name,
@@ -426,6 +460,9 @@ def normalize_istio_ingress_route_grpc_routes(
     Converts library models (from istio_ingress_route relation) to charm Pydantic models (from models.py).
     This ensures complete normalization to K8s Gateway API format.
 
+    When TLS is enabled, standard port 80 is remapped to 443 to avoid listener conflicts.
+    Non-standard ports are left untouched.
+
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
         is_tls_enabled: Whether TLS is enabled
@@ -442,6 +479,9 @@ def normalize_istio_ingress_route_grpc_routes(
             continue
 
         for grpc_route in config.grpc_routes:
+            # Map standard port 80 to 443 when TLS is enabled
+            mapped_port = _map_standard_port_when_tls_enabled(grpc_route.listener.port, is_tls_enabled)
+
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
                 grpc_route.listener.protocol, tls_enabled=is_tls_enabled
@@ -479,13 +519,13 @@ def normalize_istio_ingress_route_grpc_routes(
             # Derive route name
             # Format: {app_name}-{grpc_route.name}-grpcroute-{section_name}-{ingress_app_name}
             # Example: myapp-user-service-grpcroute-http-9090-istio-ingress-k8s
-            section_name = f"{gateway_protocol.lower()}-{grpc_route.listener.port}"
+            section_name = f"{gateway_protocol.lower()}-{mapped_port}"
             route_name = f"{app_name}-{grpc_route.name}-grpcroute-{section_name}-{ingress_app_name}"
 
             routes.append(
                 GRPCRoute(
                     name=route_name,
-                    listener_port=grpc_route.listener.port,
+                    listener_port=mapped_port,
                     listener_protocol=gateway_protocol,
                     namespace=config.model,
                     source_app=app_name,
@@ -537,6 +577,42 @@ def deduplicate_listeners(all_listeners: List[GatewayListener]) -> List[GatewayL
             seen[key] = listener
 
     return list(seen.values())
+
+
+def check_listener_conflicts(all_listeners: List[GatewayListener]) -> Tuple[List[GatewayListener], Set[Tuple[int, Set[str]]]]:
+    """Check for conflicting listeners (HTTP and HTTPS on the same port).
+
+    When both HTTP and HTTPS listeners are requested on the same port, Gateway API
+    rejects this configuration. This function detects such conflicts.
+
+    Args:
+        all_listeners: Combined list of all normalized listeners from all sources
+
+    Returns:
+        A tuple of:
+        - List of unique listeners (deduplicated by port/protocol)
+        - Set of tuples (port, set of conflicting source apps) for ports with both protocols
+    """
+    # Group listeners by port
+    ports_by_protocol: Dict[int, Dict[str, Set[str]]] = defaultdict(lambda: {"HTTP": set(), "HTTPS": set()})
+
+    for listener in all_listeners:
+        port = listener["port"]
+        protocol = listener["gateway_protocol"]
+        source_app = listener["source_app"]
+        ports_by_protocol[port][protocol].add(source_app)
+
+    # Find conflicting ports (those with both HTTP and HTTPS)
+    conflicts: Set[Tuple[int, Set[str]]] = set()
+    for port, protocols in ports_by_protocol.items():
+        if protocols["HTTP"] and protocols["HTTPS"]:
+            conflicting_apps = protocols["HTTP"] | protocols["HTTPS"]
+            conflicts.add((port, frozenset(conflicting_apps)))  # type: ignore[arg-type]
+
+    # Deduplicate listeners
+    unique_listeners = deduplicate_listeners(all_listeners)
+
+    return unique_listeners, conflicts
 
 
 def without_port_443(items: List, port_of: Callable) -> List:
