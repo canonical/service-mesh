@@ -644,3 +644,105 @@ def test_normalize_istio_ingress_route_grpc_routes_remaps_port_80_to_443():
     # Route name should reflect the remapped port
     assert "https-443" in routes[0]["name"]
 
+
+
+def test_normalize_istio_ingress_route_http_routes_creates_redirect_when_tls_enabled():
+    """Test that HTTP→HTTPS redirect routes are created when port 80 is remapped to 443."""
+    listener = Listener(port=80, protocol=ProtocolType.HTTP)
+    
+    istio_ingress_route_configs = {
+        ("dex-auth", "istio-ingress-route-unauthenticated"): {
+            "config": IstioIngressRouteConfig(
+                model="kubeflow",
+                listeners=[listener],
+                http_routes=[
+                    LibHTTPRoute(
+                        name="dex-route",
+                        listener=listener,
+                        backends=[LibBackendRef(service="dex", port=5556)],
+                        matches=[
+                            LibHTTPRouteMatch(
+                                path=LibHTTPPathMatch(type="PathPrefix", value="/dex/")
+                            )
+                        ],
+                    )
+                ],
+                grpc_routes=[],
+            )
+        }
+    }
+    
+    # With TLS enabled, should create both redirect route and HTTPS route
+    routes = normalize_istio_ingress_route_http_routes(
+        istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s-ui"
+    )
+    
+    assert len(routes) == 2  # Both redirect and actual route
+    
+    # Find redirect route (port 80, HTTP)
+    redirect_routes = [r for r in routes if r["listener_port"] == 80]
+    assert len(redirect_routes) == 1
+    redirect_route = redirect_routes[0]
+    assert redirect_route["listener_protocol"] == "HTTP"
+    assert len(redirect_route["filters"]) > 0  # Should have redirect filter
+    assert redirect_route["backend_refs"] == []  # No backends for redirect
+    assert "http-80" in redirect_route["name"]
+    
+    # Find actual route (port 443, HTTPS)
+    actual_routes = [r for r in routes if r["listener_port"] == 443]
+    assert len(actual_routes) == 1
+    actual_route = actual_routes[0]
+    assert actual_route["listener_protocol"] == "HTTPS"
+    assert len(actual_route["backend_refs"]) > 0  # Has backends
+    assert "https-443" in actual_route["name"]
+
+
+def test_normalize_istio_ingress_route_grpc_routes_creates_redirect_when_tls_enabled():
+    """Test that HTTP→HTTPS redirect routes are created for gRPC routes when port 80 is remapped."""
+    listener = Listener(port=80, protocol=ProtocolType.GRPC)
+    
+    istio_ingress_route_configs = {
+        ("mygrpc", "istio-ingress-route"): {
+            "config": IstioIngressRouteConfig(
+                model="default",
+                listeners=[listener],
+                http_routes=[],
+                grpc_routes=[
+                    LibGRPCRoute(
+                        name="grpc-route",
+                        listener=listener,
+                        backends=[LibBackendRef(service="grpc-svc", port=50051)],
+                        matches=[
+                            LibGRPCRouteMatch(
+                                method=GRPCMethodMatch(service="TestService", method="Test")
+                            )
+                        ],
+                    )
+                ],
+            )
+        }
+    }
+    
+    # With TLS enabled, should create both redirect route and HTTPS route
+    routes = normalize_istio_ingress_route_grpc_routes(
+        istio_ingress_route_configs, is_tls_enabled=True, ingress_app_name="istio-ingress-k8s"
+    )
+    
+    assert len(routes) == 2  # Both redirect and actual route
+    
+    # Find redirect route (port 80, HTTP)
+    redirect_routes = [r for r in routes if r["listener_port"] == 80]
+    assert len(redirect_routes) == 1
+    redirect_route = redirect_routes[0]
+    assert redirect_route["listener_protocol"] == "HTTP"
+    assert len(redirect_route["filters"]) > 0  # Should have redirect filter
+    assert redirect_route["backend_refs"] == []  # No backends for redirect
+    assert "http-80" in redirect_route["name"]
+    
+    # Find actual route (port 443, HTTPS)
+    actual_routes = [r for r in routes if r["listener_port"] == 443]
+    assert len(actual_routes) == 1
+    actual_route = actual_routes[0]
+    assert actual_route["listener_protocol"] == "HTTPS"
+    assert len(actual_route["backend_refs"]) > 0  # Has backends
+    assert "https-443" in actual_route["name"]

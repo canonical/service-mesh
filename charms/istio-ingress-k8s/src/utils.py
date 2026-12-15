@@ -376,6 +376,7 @@ def normalize_istio_ingress_route_http_routes(
     This ensures complete normalization to K8s Gateway API format.
 
     When TLS is enabled, standard port 80 is remapped to 443 to avoid listener conflicts.
+    Additionally, HTTP→HTTPS redirect routes are created for standard ports.
     Non-standard ports are left untouched.
 
     Args:
@@ -396,6 +397,8 @@ def normalize_istio_ingress_route_http_routes(
         for http_route in config.http_routes:
             # Map standard port 80 to 443 when TLS is enabled
             mapped_port = _map_standard_port_when_tls_enabled(http_route.listener.port, is_tls_enabled)
+            original_port = http_route.listener.port
+            port_was_remapped = mapped_port != original_port
 
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
@@ -429,9 +432,32 @@ def normalize_istio_ingress_route_http_routes(
             # Library filters are directly compatible - no conversion needed!
             filters = list(http_route.filters) if http_route.filters else []
 
-            # Derive route name
+            # If port was remapped and we have matches, create HTTP→HTTPS redirect route
+            if port_was_remapped and matches:
+                redirect_filters: List[HTTPRouteFilter] = [
+                    RequestRedirectFilter(
+                        requestRedirect=RequestRedirectSpec(scheme="https", statusCode=301)
+                    )
+                ]
+                section_name = f"http-{original_port}"
+                redirect_route_name = f"{app_name}-{http_route.name}-httproute-{section_name}-{ingress_app_name}"
+                routes.append(
+                    HTTPRoute(
+                        name=redirect_route_name,
+                        listener_port=original_port,
+                        listener_protocol="HTTP",
+                        namespace=config.model,
+                        source_app=app_name,
+                        source_relation=relation_name,
+                        matches=matches,
+                        backend_refs=[],  # No backends for redirect routes
+                        filters=redirect_filters,
+                    )
+                )
+
+            # Derive route name for the actual backend route
             # Format: {app_name}-{http_route.name}-httproute-{section_name}-{ingress_app_name}
-            # Example: myapp-api-route-httproute-http-8080-istio-ingress-k8s
+            # Example: myapp-api-route-httproute-https-443-istio-ingress-k8s
             section_name = f"{gateway_protocol.lower()}-{mapped_port}"
             route_name = f"{app_name}-{http_route.name}-httproute-{section_name}-{ingress_app_name}"
 
@@ -461,6 +487,7 @@ def normalize_istio_ingress_route_grpc_routes(
     This ensures complete normalization to K8s Gateway API format.
 
     When TLS is enabled, standard port 80 is remapped to 443 to avoid listener conflicts.
+    Additionally, HTTP→HTTPS redirect routes are created for standard ports.
     Non-standard ports are left untouched.
 
     Args:
@@ -481,6 +508,8 @@ def normalize_istio_ingress_route_grpc_routes(
         for grpc_route in config.grpc_routes:
             # Map standard port 80 to 443 when TLS is enabled
             mapped_port = _map_standard_port_when_tls_enabled(grpc_route.listener.port, is_tls_enabled)
+            original_port = grpc_route.listener.port
+            port_was_remapped = mapped_port != original_port
 
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
@@ -511,14 +540,37 @@ def normalize_istio_ingress_route_grpc_routes(
                     )
                 )
 
-            # GRPCRouteFilter not yet implemented - leave empty for now
-            filters = []
+            # If port was remapped and we have matches, create HTTP→HTTPS redirect route
+            if port_was_remapped and matches:
+                redirect_filters: List[GRPCRouteFilter] = [
+                    RequestRedirectFilter(
+                        requestRedirect=RequestRedirectSpec(scheme="https", statusCode=301)
+                    )
+                ]
+                section_name = f"http-{original_port}"
+                redirect_route_name = f"{app_name}-{grpc_route.name}-grpcroute-{section_name}-{ingress_app_name}"
+                routes.append(
+                    GRPCRoute(
+                        name=redirect_route_name,
+                        listener_port=original_port,
+                        listener_protocol="HTTP",
+                        namespace=config.model,
+                        source_app=app_name,
+                        source_relation=relation_name,
+                        matches=matches,
+                        backend_refs=[],  # No backends for redirect routes
+                        filters=redirect_filters,
+                    )
+                )
+
+            # GRPCRouteFilter not yet implemented for actual routes - leave empty for now
+            filters: List[GRPCRouteFilter] = []
             # TODO: When GRPCRouteFilter is implemented, use:
             # filters = list(grpc_route.filters) if grpc_route.filters else []
 
             # Derive route name
             # Format: {app_name}-{grpc_route.name}-grpcroute-{section_name}-{ingress_app_name}
-            # Example: myapp-user-service-grpcroute-http-9090-istio-ingress-k8s
+            # Example: myapp-user-service-grpcroute-https-443-istio-ingress-k8s
             section_name = f"{gateway_protocol.lower()}-{mapped_port}"
             route_name = f"{app_name}-{grpc_route.name}-grpcroute-{section_name}-{ingress_app_name}"
 
