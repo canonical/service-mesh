@@ -6,12 +6,10 @@ on:
       - main
     paths:
       - "docs/**"
-      - ".readthedocs.yaml"
       - ".github/workflows/docs-ci.yaml"
   pull_request:
     paths:
       - "docs/**"
-      - ".readthedocs.yaml"
       - ".github/workflows/docs-ci.yaml"
   workflow_dispatch:
 
@@ -24,30 +22,55 @@ concurrency:
 
 jobs:
   documentation-checks:
-    name: Documentation checks
+    name: Documentation checks (${{ matrix.directory }})
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
     uses: canonical/documentation-workflows/.github/workflows/documentation-checks.yaml@main
     with:
-      working-directory: docs
+      working-directory: docs/${{ matrix.directory }}
       fetch-depth: 0
 
   markdown:
-    name: Markdown lint
-    uses: canonical/sphinx-stack/.github/workflows/markdown-style-checks.yml@2.0
+    name: Markdown lint (${{ matrix.directory }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Create venv
+        run: make -C docs/${{ matrix.directory }} install
+      - name: Lint markdown
+        run: make -C docs/${{ matrix.directory }} lint-md
 
   build:
-    name: Build
+    name: Build (${{ matrix.directory }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Build HTML documentation
-        run: make -C docs html
+        run: make -C docs/${{ matrix.directory }} html
 
   style:
-    name: Style
+    name: Style (${{ matrix.directory }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -55,11 +78,15 @@ jobs:
           fetch-depth: 0
       - name: Check style guide
         continue-on-error: true
-        run: make -C docs vale
+        run: make -C docs/${{ matrix.directory }} vale
 
   accessibility:
-    name: Accessibility
+    name: Accessibility (${{ matrix.directory }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -67,9 +94,47 @@ jobs:
           fetch-depth: 0
       - name: Check accessibility
         continue-on-error: true
-        run: make -C docs pa11y
+        run: make -C docs/${{ matrix.directory }} pa11y
 
   removed-urls:
-    name: Removed URLs
+    name: Removed URLs (${{ matrix.directory }})
     if: github.event_name == 'pull_request'
-    uses: canonical/sphinx-stack/.github/workflows/check-removed-urls.yml@2.0
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        directory: [istio, envoy, tailscale]
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v6
+        with:
+          # Implicit ref = PR head; an explicit repository/ref breaks private-fork PRs
+          fetch-depth: 0
+          path: compare
+      - name: Checkout base branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          repository: ${{ github.event.pull_request.base.repo.full_name }}
+          fetch-depth: 0
+          path: base
+      - uses: actions/setup-python@v6
+      - name: Build docs
+        run: |
+          for checkout in compare base; do
+            make -C ${checkout}/docs/${{ matrix.directory }} html
+          done
+      - name: Compare URLs
+        run: |
+          for checkout in compare base; do
+            find ${checkout}/docs/${{ matrix.directory }}/_build -name '*.html' \
+              | sed "s|^${checkout}/docs/${{ matrix.directory }}/_build||;s|/index\.html$|/|;s|\.html$||" \
+              | sort > ${checkout}/urls.txt
+          done
+          removed=$(comm -23 base/urls.txt compare/urls.txt)
+          if [ -n "$removed" ]; then
+            echo "::error::The following URLs were removed:"
+            echo "$removed"
+            echo "Please ensure removed pages are redirected"
+            exit 1
+          fi

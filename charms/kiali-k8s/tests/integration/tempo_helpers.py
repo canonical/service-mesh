@@ -3,14 +3,13 @@
 These are slightly modified from https://github.com/canonical/tempo-coordinator-k8s-operator/tree/main/tests/integration
 """
 
+import contextlib
 import copy
-from dataclasses import asdict
 
+import jubilant
 from minio import Minio
-from ops import Application
-from pytest_operator.plugin import OpsTest
 
-from tests.integration.helpers import CharmDeploymentConfiguration
+from tests.integration.helpers import CharmDeploymentConfiguration, deploy
 
 TEMPO_COORDINATOR_K8S = CharmDeploymentConfiguration(
     entity_url="tempo-coordinator-k8s",
@@ -44,20 +43,34 @@ MINIO = CharmDeploymentConfiguration(
 S3_CREDENTIALS_SECRET_LABEL = "s3-credentials"
 
 
-async def deploy_monolithic_cluster(ops_test: OpsTest):
+@contextlib.contextmanager
+def fast_forward(juju: jubilant.Juju):
+    """Temporarily speed up update-status hooks to fire every 10s, reverting afterwards.
+
+    Replacement for pytest-operator's ``ops_test.fast_forward()`` context manager.
+    """
+    old_interval = juju.model_config()["update-status-hook-interval"]
+    juju.model_config({"update-status-hook-interval": "10s"})
+    try:
+        yield
+    finally:
+        juju.model_config({"update-status-hook-interval": old_interval})
+
+
+def deploy_monolithic_cluster(juju: jubilant.Juju):
     """Deploy a monolithic tempo cluster."""
     coordinator_name = TEMPO_COORDINATOR_K8S.application_name
     worker_name = TEMPO_WORKER_K8S.application_name
     s3_integrator_name = S3_INTEGRATOR.application_name
 
-    await ops_test.model.deploy(**asdict(TEMPO_COORDINATOR_K8S))
-    await ops_test.model.deploy(**asdict(TEMPO_WORKER_K8S))
-    await ops_test.model.deploy(**asdict(S3_INTEGRATOR))
+    deploy(juju, TEMPO_COORDINATOR_K8S)
+    deploy(juju, TEMPO_WORKER_K8S)
+    deploy(juju, S3_INTEGRATOR)
 
-    await ops_test.model.integrate(
+    juju.integrate(
         coordinator_name + ":s3", s3_integrator_name + ":s3-credentials"
     )
-    await ops_test.model.integrate(
+    juju.integrate(
         coordinator_name + ":tempo-cluster", worker_name + ":tempo-cluster"
     )
 
@@ -65,26 +78,32 @@ async def deploy_monolithic_cluster(ops_test: OpsTest):
     secret_key = "minio123"
     bucket_name = "tempo"
 
-    await deploy_and_configure_minio(
+    deploy_and_configure_minio(
         s3_integrator=s3_integrator_name,
         access_key=access_key,
         secret_key=secret_key,
         bucket_name=bucket_name,
-        ops_test=ops_test,
+        juju=juju,
     )
-    async with ops_test.fast_forward():
-        await ops_test.model.wait_for_idle(
-            apps=[coordinator_name, worker_name, s3_integrator_name],
-            status="active",
+    with fast_forward(juju):
+        # successes=30 mirrors the old wait_for_idle(idle_period=30): the ready
+        # condition must hold for ~30 consecutive seconds (one poll per second).
+        juju.wait(
+            lambda status: jubilant.all_active(
+                status, coordinator_name, worker_name, s3_integrator_name
+            ),
+            error=lambda status: jubilant.any_error(
+                status, coordinator_name, worker_name, s3_integrator_name
+            ),
             timeout=2000,
-            idle_period=30,
+            successes=30,
         )
 
     return coordinator_name
 
 
-async def deploy_and_configure_minio(
-    s3_integrator, access_key, secret_key, bucket_name, ops_test: OpsTest
+def deploy_and_configure_minio(
+    s3_integrator, access_key, secret_key, bucket_name, juju: jubilant.Juju
 ):
     """Deploy and configure minio for tempo."""
     minio_name = MINIO.application_name
@@ -95,9 +114,13 @@ async def deploy_and_configure_minio(
     minio_with_config = copy.deepcopy(MINIO)
     minio_with_config.config = config
 
-    await ops_test.model.deploy(**asdict(minio_with_config))
-    await ops_test.model.wait_for_idle(apps=[minio_name], status="active", timeout=2000)
-    minio_addr = await get_unit_address(ops_test, minio_name, "0")
+    deploy(juju, minio_with_config)
+    juju.wait(
+        lambda status: jubilant.all_active(status, minio_name),
+        error=lambda status: jubilant.any_error(status, minio_name),
+        timeout=2000,
+    )
+    minio_addr = get_unit_address(juju, minio_name, "0")
 
     mc_client = Minio(
         f"{minio_addr}:9000",
@@ -112,37 +135,34 @@ async def deploy_and_configure_minio(
         mc_client.make_bucket(bucket_name)
 
     # configure s3-integrator
-    s3_integrator_app: Application = ops_test.model.applications[s3_integrator]
     s3_integrator_app_name = S3_INTEGRATOR.application_name
 
-    credentials_secret_id = await ops_test.model.add_secret(
+    credentials_secret_id = juju.add_secret(
         name=S3_CREDENTIALS_SECRET_LABEL,
-        data_args=[
-            f"access-key={config.get('access-key')}",
-            f"secret-key={config.get('secret-key')}",
-        ],
+        content={
+            "access-key": config.get("access-key"),
+            "secret-key": config.get("secret-key"),
+        },
     )
-    await ops_test.model.grant_secret(
-        secret_name=S3_CREDENTIALS_SECRET_LABEL,
-        application=s3_integrator_app_name,
-    )
+    juju.grant_secret(S3_CREDENTIALS_SECRET_LABEL, app=s3_integrator_app_name)
 
-    await s3_integrator_app.set_config(
+    juju.config(
+        s3_integrator,
         {
-            "endpoint": f"minio-0.minio-endpoints.{ops_test.model.name}.svc.cluster.local:9000",
+            "endpoint": f"minio-0.minio-endpoints.{juju.model}.svc.cluster.local:9000",
             "bucket": bucket_name,
             "credentials": credentials_secret_id,
-        }
+        },
     )
 
 
-async def get_unit_address(ops_test: OpsTest, app_name, unit_no):
+def get_unit_address(juju: jubilant.Juju, app_name, unit_no):
     """Return the address of the unit with the given name and unit number."""
-    status = await ops_test.model.get_status()
-    app = status["applications"][app_name]
+    status = juju.status()
+    app = status.apps[app_name]
     if app is None:
         assert False, f"no app exists with name {app_name}"
-    unit = app["units"].get(f"{app_name}/{unit_no}")
+    unit = app.units.get(f"{app_name}/{unit_no}")
     if unit is None:
         assert False, f"no unit exists in app {app_name} with index {unit_no}"
-    return unit["address"]
+    return unit.address

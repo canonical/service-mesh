@@ -8,6 +8,7 @@ import subprocess
 from dataclasses import dataclass
 from typing import Optional
 
+import jubilant
 from lightkube.core.client import Client
 from lightkube.resources.autoscaling_v2 import HorizontalPodAutoscaler
 from tenacity import (
@@ -33,7 +34,18 @@ istio_beacon_k8s = CharmDeploymentConfiguration(
 )
 
 
-async def get_hpa(namespace: str, hpa_name: str) -> Optional[HorizontalPodAutoscaler]:
+def deploy(juju: jubilant.Juju, charm_deployment: CharmDeploymentConfiguration) -> None:
+    """Deploy a charm described by a CharmDeploymentConfiguration into the given model."""
+    juju.deploy(
+        charm_deployment.entity_url,
+        app=charm_deployment.application_name,
+        channel=charm_deployment.channel,
+        trust=charm_deployment.trust,
+        config=charm_deployment.config,
+    )
+
+
+def get_hpa(namespace: str, hpa_name: str) -> Optional[HorizontalPodAutoscaler]:
     """Retrieve the HPA resource so we can inspect .spec and .status directly.
 
     Args:

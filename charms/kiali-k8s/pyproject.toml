@@ -33,12 +33,11 @@ dev = [
     "coverage[toml]",
     "ops-scenario",
     # Integration
-    "juju",
+    "jubilant>=1.8,<2",
+    "pytest-jubilant>=2,<3",
     "lightkube",
     "minio",
-    "pytest-operator",
     "requests",
-    "pytest-asyncio==0.21.2",
 ]
 
 # Testing tools configuration
@@ -51,7 +50,6 @@ show_missing = true
 [tool.pytest.ini_options]
 minversion = "6.0"
 log_cli_level = "INFO"
-asyncio_mode = "auto"
 markers = [
     "dependency",
     "setup",

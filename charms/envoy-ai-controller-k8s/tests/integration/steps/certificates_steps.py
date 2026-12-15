@@ -9,7 +9,7 @@ from pytest_bdd import given, when
 from tests.integration.helpers import APP_NAME
 
 SSC = "self-signed-certificates"
-SSC_CHANNEL = "latest/stable"
+SSC_CHANNEL = "1/stable"
 
 
 def _certificates_related(juju: Juju) -> bool:

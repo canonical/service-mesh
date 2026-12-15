@@ -138,7 +138,7 @@ The URL will be of the form `http://INGRESS_IP/bookinfo-bookinfo-productpage-k8s
 
 Open the URL in your browser. You'll see the book information page.
 
-![Bookinfo application](../../assets/images/bookinfo-details-reviews.png)
+![Bookinfo application](../assets/images/bookinfo-details-reviews.png)
 
 ## Secure with service mesh
 
@@ -192,7 +192,7 @@ To learn more about how traffic flows through the mesh, see the [Istio](../expla
 
 Refresh the Bookinfo webpage in your browser - you'll notice that the details section and the reviews section are no longer accessible because the `bookinfo-productpage-k8s` charm is not authorized to communicate with them.
 
-![Bookinfo application with authorization error](../../assets/images/bookinfo.png)
+![Bookinfo application with authorization error](../assets/images/bookinfo.png)
 
 Add the `bookinfo-productpage-k8s` charm to the mesh to enable secure communication:
 

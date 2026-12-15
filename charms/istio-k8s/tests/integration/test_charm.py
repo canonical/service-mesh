@@ -2,13 +2,13 @@
 # Copyright 2024 Canonical Ltd.
 # See LICENSE file for licensing details.
 
-import asyncio
 import dataclasses
 import logging
 from collections import namedtuple
 from pathlib import Path
 from typing import List
 
+import jubilant
 import pytest
 import yaml
 from lightkube import ApiError, Client
@@ -16,7 +16,6 @@ from lightkube.models.core_v1 import EnvVar
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
 from lightkube.resources.apps_v1 import DaemonSet, Deployment
 from lightkube.resources.core_v1 import ConfigMap
-from pytest_operator.plugin import OpsTest
 
 logger = logging.getLogger(__name__)
 
@@ -27,41 +26,37 @@ resources = {
 }
 
 
-@pytest.mark.abort_on_fail
-async def test_build_and_deploy(ops_test: OpsTest, istio_core_charm):
+@pytest.mark.juju_setup
+def test_build_and_deploy(juju: jubilant.Juju, istio_core_charm):
     """Build the charm-under-test and deploy it."""
     # Deploy the charm and wait for active/idle status
-    await asyncio.gather(
-        ops_test.model.deploy(
-            istio_core_charm, resources=resources, application_name=APP_NAME, trust=True
-        ),
-        ops_test.model.wait_for_idle(
-            apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=1000
-        ),
+    juju.deploy(istio_core_charm, app=APP_NAME, resources=resources, trust=True)
+    juju.wait(
+        lambda status: jubilant.all_active(status, APP_NAME),
+        error=lambda status: jubilant.any_error(status, APP_NAME)
+        or jubilant.any_blocked(status, APP_NAME),
+        timeout=1000,
     )
 
 
-@pytest.mark.abort_on_fail
-async def test_istio_is_deployed(ops_test: OpsTest):
+def test_istio_is_deployed(juju: jubilant.Juju):
     """Assert that the Istio control plane is deployed."""
-    is_istiod_up_result = is_istiod_up(namespace=ops_test.model.name)
+    is_istiod_up_result = is_istiod_up(namespace=juju.model)
     assert is_istiod_up_result.success, is_istiod_up_result.message
 
     do_istio_crds_exist_result = do_istio_crds_exist()
     assert do_istio_crds_exist_result.success, do_istio_crds_exist_result.message
 
 
-@pytest.mark.abort_on_fail
-async def test_ambient_mode_enabled(ops_test: OpsTest):
-    is_ambient_mode_enabled_result = is_ambient_mode_enabled(namespace=ops_test.model.name)
+def test_ambient_mode_enabled(juju: jubilant.Juju):
+    is_ambient_mode_enabled_result = is_ambient_mode_enabled(namespace=juju.model)
     assert is_ambient_mode_enabled_result.success, is_ambient_mode_enabled_result.message
 
-    is_ztunnel_up_result = is_ztunnel_up(namespace=ops_test.model.name)
+    is_ztunnel_up_result = is_ztunnel_up(namespace=juju.model)
     assert is_ztunnel_up_result.success, is_ztunnel_up_result.message
 
 
-@pytest.mark.abort_on_fail
-async def test_cni_iptables_reconciliation_enabled(ops_test: OpsTest):
+def test_cni_iptables_reconciliation_enabled(juju: jubilant.Juju):
     """Assert that CNI is configured to reconcile iptables on startup.
 
     This setting ensures that when the CNI restarts, it will fix any corrupted or stale
@@ -70,30 +65,33 @@ async def test_cni_iptables_reconciliation_enabled(ops_test: OpsTest):
 
     See: https://istio.io/latest/news/releases/1.25.x/announcing-1.25/upgrade-notes/
     """
-    result = is_cni_iptables_reconciliation_enabled(namespace=ops_test.model.name)
+    result = is_cni_iptables_reconciliation_enabled(namespace=juju.model)
     assert result.success, result.message
 
 
-@pytest.mark.abort_on_fail
-async def test_gateway_api_crds(ops_test: OpsTest):
+def test_gateway_api_crds():
     """Assert that the Gateway-API CRDs are deployed."""
     do_gateway_api_crds_exist_result = do_gateway_api_crds_exist()
     assert do_gateway_api_crds_exist_result.success, do_gateway_api_crds_exist_result.message
 
 
-async def test_workload_version_set(ops_test: OpsTest):
+def test_workload_version_set(juju: jubilant.Juju):
     """Assert that the workload version has been set."""
-    app = ops_test.model.applications[APP_NAME]
-    assert app.workload_version
+    app = juju.status().apps[APP_NAME]
+    assert app.version
 
 
-async def test_removal(ops_test: OpsTest):
+def test_removal(juju: jubilant.Juju):
     """Test the istio-operators can be removed without errors."""
     # NOTE: the istio-gateway charm has to be removed before istio-pilot since
     # the latter contains all the CRDs that istio-gateway depends on.
-    await ops_test.model.remove_application(APP_NAME, block_until_done=True)
+    # juju remove-application returns before the removal is done, so wait for the
+    # application to be gone from the model, like the old
+    # remove_application(block_until_done=True) did.
+    juju.remove_application(APP_NAME)
+    juju.wait(lambda status: APP_NAME not in status.apps, timeout=600)
 
-    is_istiod_up_result = is_istiod_up(namespace=ops_test.model.name)
+    is_istiod_up_result = is_istiod_up(namespace=juju.model)
     assert is_istiod_up_result.success is False, "istiod is still running"
 
     do_istio_crds_exist_result = do_istio_crds_exist()
