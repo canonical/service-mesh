@@ -41,7 +41,7 @@ resources:
   tailscale-operator-image:
     type: oci-image
     description: Tailscale Kubernetes Operator OCI image
-    upstream-source: docker.io/tailscale/k8s-operator:v1.104
+    upstream-source: docker.io/tailscale/k8s-operator@sha256:51ba104ff02afcc39f93189415c8b2f44fb6037e8592d626bfa52c3c8afc02f6  # renovate: oci-image tag: v1.104
 
 config:
   options:

@@ -44,6 +44,22 @@
       ],
       "groupName": "weekly dependency updates",
       "groupSlug": "weekly-dependencies"
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)charmcraft\\.yaml$/"],
+      "matchStrings": [
+        "upstream-source: (?<depName>.*?)@(?<currentDigest>sha256:[0-9a-f]+) +# renovate: oci-image tag: (?<currentValue>.*?)\n"
+      ],
+      "datasourceTemplate": "docker"
     }
   ]
 }

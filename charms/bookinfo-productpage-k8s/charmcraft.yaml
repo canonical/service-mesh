@@ -92,7 +92,7 @@ resources:
   bookinfo-productpage-image:
     type: oci-image
     description: OCI image for the Product Page service
-    upstream-source: docker.io/istio/examples-bookinfo-productpage-v1:1.20.3
+    upstream-source: docker.io/istio/examples-bookinfo-productpage-v1@sha256:1e339866b782d22b063539d19c87b4682291c889e67c3d4abdea947bef917958  # renovate: oci-image tag: 1.20.3
 
 config:
   options:

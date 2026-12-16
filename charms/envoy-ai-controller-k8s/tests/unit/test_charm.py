@@ -5,6 +5,7 @@
 
 import base64
 import dataclasses
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -359,8 +360,15 @@ def test_default_tag_matches_charmcraft_upstream_source():
     upstream_source = yaml.safe_load(charmcraft_yaml)["resources"][
         "ai-gateway-image"
     ]["upstream-source"]
-    _, _, tag = upstream_source.rpartition(":")
-    assert tag == charm.DEFAULT_TAG
+    # The tag lives in the Renovate comment (upstream-source is pinned by digest)
+    match = re.search(
+        r"upstream-source:\s*"
+        + re.escape(upstream_source)
+        + r"\s+# renovate: oci-image tag: (\S+)",
+        charmcraft_yaml,
+    )
+    assert match, "ai-gateway-image upstream-source is missing the renovate tag comment"
+    assert match.group(1) == charm.DEFAULT_TAG
 
 
 def test_pebble_layer_sets_extproc_otlp_env_when_related(ctx):
