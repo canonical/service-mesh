@@ -84,7 +84,7 @@ WAYPOINT_RESOURCE_TYPES = {
 # Unit status messages reported by the collect-status hook.
 STANDBY_STATUS_MESSAGE = "Backup unit; standing by for leader takeover"
 WAITING_WAYPOINT_STATUS_MESSAGE = "Waypoint deployment not yet ready"
-WAITING_METRICS_PROXY_STATUS_MESSAGE = "Waiting for the metrics proxy service"
+WAITING_METRICS_PROXY_STATUS_MESSAGE = "metrics proxy service not yet ready"
 WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Waiting for authorization policies to be reconciled"
 
 # Log messages for reconciliation steps skipped while Istio is missing or not yet ready.
