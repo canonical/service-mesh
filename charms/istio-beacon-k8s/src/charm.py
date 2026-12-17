@@ -89,7 +89,7 @@ WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Authorization policies not yet 
 
 # Log messages for reconciliation steps skipped while Istio is missing or not yet ready.
 WAYPOINT_MISSING_LOG_MESSAGE = "Waypoint deployment not found; is Istio installed?"
-WAYPOINT_APPLY_SKIPPED_LOG_MESSAGE = "Istio not installed yet (Gateway API CRDs not found); not adding the charm to the mesh until it is"
+WAYPOINT_APPLY_SKIPPED_LOG_MESSAGE = "Gateway API CRDs missing (Istio not installed yet?); holding off adding charm to mesh"
 WAYPOINT_NOT_READY_LOG_MESSAGE = "Waypoint deployment not ready; not adding the charm to the mesh until it is"
 
 PEERS_RELATION = "peers"
