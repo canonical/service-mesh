@@ -3,13 +3,16 @@
 
 """Status-model and lifecycle regression tests for the controller charm."""
 
+import re
+from pathlib import Path
 from unittest.mock import patch
 
 import httpx
 import ops
 import pytest
 import scenario
-from conftest import make_state
+import yaml
+from conftest import _ENVOY_GATEWAY_TAG, make_state
 from lightkube import ApiError
 from lightkube.models.meta_v1 import ObjectMeta
 
@@ -158,6 +161,22 @@ def test_workload_version_from_envoy_gateway_binary(ctx, krm_mocks):
     state = make_state(exec_stdout=version_out)
     state_out = ctx.run(ctx.on.config_changed(), state)
     assert state_out.workload_version == "v1.7.0"
+
+
+def test_envoy_gateway_tag_matches_charmcraft_upstream_source():
+    # The tag lives in the Renovate comment (upstream-source pinned by digest)
+    charmcraft_yaml = (Path(__file__).parent.parent.parent / "charmcraft.yaml").read_text()
+    upstream_source = yaml.safe_load(charmcraft_yaml)["resources"]["envoy-gateway-image"][
+        "upstream-source"
+    ]
+    match = re.search(
+        r"upstream-source:\s*"
+        + re.escape(upstream_source)
+        + r"\s+# renovate: oci-image tag: (\S+)",
+        charmcraft_yaml,
+    )
+    assert match, "envoy-gateway-image upstream-source is missing the renovate tag comment"
+    assert match.group(1) == _ENVOY_GATEWAY_TAG
 
 
 def test_workload_version_empty_when_container_unreachable(ctx):
