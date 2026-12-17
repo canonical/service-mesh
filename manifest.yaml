@@ -43,7 +43,7 @@ artifacts:
         - name: "1.31"
           branch: track/26.10
           cycle: "26.10"
-          terraform-tag-prefix: tf-istio-
+          terraform-tag-prefix: tf-
     - name: istio-ingress-k8s
       repo: canonical/service-mesh
       path: charms/istio-ingress-k8s
@@ -51,7 +51,7 @@ artifacts:
         - name: "1.31"
           branch: track/26.10
           cycle: "26.10"
-          terraform-tag-prefix: tf-istio-
+          terraform-tag-prefix: tf-
     - name: istio-k8s
       repo: canonical/service-mesh
       path: charms/istio-k8s
@@ -59,7 +59,7 @@ artifacts:
         - name: "1.31"
           branch: track/26.10
           cycle: "26.10"
-          terraform-tag-prefix: tf-istio-
+          terraform-tag-prefix: tf-
     - name: kiali-k8s
       repo: canonical/service-mesh
       path: charms/kiali-k8s
