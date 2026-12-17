@@ -85,7 +85,7 @@ WAYPOINT_RESOURCE_TYPES = {
 STANDBY_STATUS_MESSAGE = "Backup unit; standing by for leader takeover"
 WAITING_WAYPOINT_STATUS_MESSAGE = "Waypoint deployment not yet ready"
 WAITING_METRICS_PROXY_STATUS_MESSAGE = "metrics proxy service not yet ready"
-WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Waiting for authorization policies to be reconciled"
+WAITING_AUTHORIZATION_POLICIES_STATUS_MESSAGE = "Authorization policies not yet ready"
 
 # Log messages for reconciliation steps skipped while Istio is missing or not yet ready.
 WAYPOINT_MISSING_LOG_MESSAGE = "Waypoint deployment not found; is Istio installed?"
