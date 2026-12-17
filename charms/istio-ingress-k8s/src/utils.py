@@ -10,6 +10,7 @@ Functions here are source-agnostic and work on normalized data structures.
 """
 import logging
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Set, Tuple, TypedDict
 
 from canonical_service_mesh.models import (
@@ -121,15 +122,43 @@ class GRPCRoute(TypedDict):
 
 
 # ============================================================================
+# TLS status
+# ============================================================================
+@dataclass(frozen=True)
+class TLSDisabled:
+    """TLS is not requested: routes are served over plaintext."""
+
+
+@dataclass(frozen=True)
+class TLSPending:
+    """TLS is requested but no certificate is available yet: routes must not be served."""
+
+
+@dataclass(frozen=True)
+class TLSAvailable:
+    """TLS is available: routes are served over HTTPS using the given secret."""
+
+    tls_secret_name: str
+
+
+TLSStatus = TLSDisabled | TLSPending | TLSAvailable
+
+
+def _tls_secret_name(tls: TLSStatus) -> Optional[str]:
+    """Return the TLS secret name if TLS is available, None otherwise."""
+    return tls.tls_secret_name if isinstance(tls, TLSAvailable) else None
+
+
+# ============================================================================
 # Adapters
 # ============================================================================
-def normalize_ipa_listeners(tls_secret_name: Optional[str]) -> List[GatewayListener]:
+def normalize_ipa_listeners(tls: TLSStatus) -> List[GatewayListener]:
     """Normalize IPA listeners to common format.
 
     IPA always uses standard ports: 80 for HTTP, 443 for HTTPS.
 
     Args:
-        tls_secret_name: Name of TLS secret if TLS is enabled
+        tls: TLS status of the gateway
 
     Returns:
         List of normalized listeners (http-80, and https-443 if TLS enabled)
@@ -143,12 +172,12 @@ def normalize_ipa_listeners(tls_secret_name: Optional[str]) -> List[GatewayListe
         )
     ]
 
-    if tls_secret_name:
+    if isinstance(tls, TLSAvailable):
         listeners.append(
             GatewayListener(
                 port=443,
                 gateway_protocol="HTTPS",
-                tls_secret_name=tls_secret_name,
+                tls_secret_name=tls.tls_secret_name,
                 source_app="ipa",
             )
         )
@@ -157,19 +186,26 @@ def normalize_ipa_listeners(tls_secret_name: Optional[str]) -> List[GatewayListe
 
 
 def normalize_istio_ingress_route_listeners(
-    istio_ingress_route_configs: dict, tls_secret_name: Optional[str]
+    istio_ingress_route_configs: dict, tls: TLSStatus
 ) -> List[GatewayListener]:
     """Normalize istio-ingress-route listeners to common format.
 
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
-        tls_secret_name: Name of TLS secret if TLS is enabled
+        tls: TLS status of the gateway; while TLS is pending, no listeners are returned
+            rather than falling back to plaintext
 
     Returns:
         List of normalized listeners
     """
     listeners: List[GatewayListener] = []
 
+    if isinstance(tls, TLSPending):
+        if istio_ingress_route_configs:
+            logger.warning("TLS requested but not available: not opening istio-ingress-route listeners")
+        return listeners
+
+    tls_secret_name = _tls_secret_name(tls)
     for (app_name, relation_name), config_data in istio_ingress_route_configs.items():
         config = config_data["config"]
         if not config:
@@ -242,7 +278,7 @@ def _create_http_redirect_route(
 
 
 def normalize_ipa_routes(
-    application_route_data: dict, is_tls_enabled: bool, ingress_app_name: str
+    application_route_data: dict, tls: TLSStatus, ingress_app_name: str
 ) -> List[HTTPRoute]:
     """Normalize IPA routes to common format with complete conversion to charm models.
 
@@ -251,13 +287,19 @@ def normalize_ipa_routes(
 
     Args:
         application_route_data: Dict mapping (app_name, relation_name) to route data
-        is_tls_enabled: Whether TLS is enabled
+        tls: TLS status of the gateway; while TLS is pending, no routes are returned
+            rather than falling back to plaintext
         ingress_app_name: Name of the ingress charm app (used in route naming)
 
     Returns:
         List of normalized HTTP routes with charm models (HTTPRouteMatch, BackendRef, HTTPRouteFilter)
     """
     routes: List[HTTPRoute] = []
+
+    if isinstance(tls, TLSPending):
+        if application_route_data:
+            logger.warning("TLS requested but not available: not serving IPA routes")
+        return routes
 
     for (app_name, relation_name), route_data in application_route_data.items():
         for route in route_data["routes"]:
@@ -289,7 +331,7 @@ def normalize_ipa_routes(
                     )
                 )
 
-            if is_tls_enabled:
+            if isinstance(tls, TLSAvailable):
                 # Create HTTP->HTTPS redirect route
                 routes.append(
                     _create_http_redirect_route(
@@ -340,7 +382,7 @@ def normalize_ipa_routes(
 
 
 def normalize_istio_ingress_route_http_routes(
-    istio_ingress_route_configs: dict, is_tls_enabled: bool, ingress_app_name: str
+    istio_ingress_route_configs: dict, tls: TLSStatus, ingress_app_name: str
 ) -> List[HTTPRoute]:
     """Normalize istio-ingress-route HTTP routes to common format with complete conversion to charm models.
 
@@ -349,13 +391,19 @@ def normalize_istio_ingress_route_http_routes(
 
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
-        is_tls_enabled: Whether TLS is enabled
+        tls: TLS status of the gateway; while TLS is pending, no routes are returned
+            rather than falling back to plaintext
         ingress_app_name: Name of the ingress charm app (used in route naming)
 
     Returns:
         List of normalized HTTP routes with charm models (HTTPRouteMatch, BackendRef, HTTPRouteFilter)
     """
     routes: List[HTTPRoute] = []
+
+    if isinstance(tls, TLSPending):
+        if istio_ingress_route_configs:
+            logger.warning("TLS requested but not available: not serving istio-ingress-route HTTP routes")
+        return routes
 
     for (app_name, relation_name), config_data in istio_ingress_route_configs.items():
         config = config_data["config"]
@@ -365,7 +413,7 @@ def normalize_istio_ingress_route_http_routes(
         for http_route in config.http_routes:
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
-                http_route.listener.protocol, tls_enabled=is_tls_enabled
+                http_route.listener.protocol, tls_enabled=isinstance(tls, TLSAvailable)
             )
 
             # Convert library HTTPRouteMatch models to charm models
@@ -419,7 +467,7 @@ def normalize_istio_ingress_route_http_routes(
 
 
 def normalize_istio_ingress_route_grpc_routes(
-    istio_ingress_route_configs: dict, is_tls_enabled: bool, ingress_app_name: str
+    istio_ingress_route_configs: dict, tls: TLSStatus, ingress_app_name: str
 ) -> List[GRPCRoute]:
     """Normalize istio-ingress-route gRPC routes to common format with complete conversion to charm models.
 
@@ -428,13 +476,19 @@ def normalize_istio_ingress_route_grpc_routes(
 
     Args:
         istio_ingress_route_configs: Dict mapping (app_name, relation_name) to config data
-        is_tls_enabled: Whether TLS is enabled
+        tls: TLS status of the gateway; while TLS is pending, no routes are returned
+            rather than falling back to plaintext
         ingress_app_name: Name of the ingress charm app (used in route naming)
 
     Returns:
         List of normalized gRPC routes with charm models (GRPCRouteMatch, BackendRef, HTTPRouteFilter)
     """
     routes: List[GRPCRoute] = []
+
+    if isinstance(tls, TLSPending):
+        if istio_ingress_route_configs:
+            logger.warning("TLS requested but not available: not serving istio-ingress-route gRPC routes")
+        return routes
 
     for (app_name, relation_name), config_data in istio_ingress_route_configs.items():
         config = config_data["config"]
@@ -444,7 +498,7 @@ def normalize_istio_ingress_route_grpc_routes(
         for grpc_route in config.grpc_routes:
             # Determine Gateway protocol for this listener
             gateway_protocol = to_gateway_protocol(
-                grpc_route.listener.protocol, tls_enabled=is_tls_enabled
+                grpc_route.listener.protocol, tls_enabled=isinstance(tls, TLSAvailable)
             )
 
             # Convert library GRPCRouteMatch models to charm models

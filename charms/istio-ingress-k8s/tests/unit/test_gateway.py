@@ -26,7 +26,7 @@ from ops import ActiveStatus, BlockedStatus
 from ops.model import MaintenanceStatus
 
 from charm import BLOCKED_LISTENER_HOSTNAME, IstioIngressCharm
-from utils import GatewayListener
+from utils import GatewayListener, TLSAvailable, TLSDisabled, TLSPending
 
 
 def create_test_listeners(
@@ -798,7 +798,7 @@ def test_collect_tls_status_443_with_certificates_relation_is_maintenance(
 
         assert len(event.statuses) == 1
         assert isinstance(event.statuses[0], MaintenanceStatus)
-        assert event.statuses[0].message == "Waiting for TLS certificate"
+        assert event.statuses[0].message == "Waiting for TLS certificate; routes are not served until then"
 
 
 def test_collect_tls_status_certificates_pending_without_443_is_maintenance(
@@ -888,3 +888,75 @@ def test_is_port_443_requested_false(istio_ingress_charm, istio_ingress_context)
             },
         }
         assert charm._is_port_443_requested() is False
+
+
+@pytest.mark.parametrize(
+    "relations, expected",
+    [
+        ([scenario.Relation(endpoint="certificates")], True),
+        ([], False),
+    ],
+)
+def test_is_tls_requested_follows_certificates_relation(
+    istio_ingress_charm, istio_ingress_context, relations, expected
+):
+    """TLS is requested iff a certificates relation exists, regardless of cert availability."""
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(relations=relations),
+    ) as manager:
+        assert manager.charm._is_tls_requested() is expected
+
+
+@pytest.mark.parametrize(
+    "has_relation, is_tls_available, expected_type",
+    [
+        (False, False, TLSDisabled),
+        (True, False, TLSPending),
+        (True, True, TLSAvailable),
+    ],
+)
+def test_get_tls_status(
+    istio_ingress_charm, istio_ingress_context, has_relation, is_tls_available, expected_type
+):
+    """The TLS status combines operator intent (relation) with certificate availability."""
+    relations = [scenario.Relation(endpoint="certificates")] if has_relation else []
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(relations=relations),
+    ) as manager:
+        charm = manager.charm
+        charm._is_tls_available = lambda: is_tls_available
+
+        tls = charm._get_tls_status()
+
+        assert isinstance(tls, expected_type)
+        if isinstance(tls, TLSAvailable):
+            assert tls.tls_secret_name == charm._certificate_secret_name
+
+
+def test_normalized_routes_withheld_while_tls_pending(istio_ingress_charm, istio_ingress_context):
+    """With a certificates relation but no certificate yet, the charm normalizes no routes."""
+    with istio_ingress_context(
+        istio_ingress_context.on.update_status(),
+        state=scenario.State(relations=[scenario.Relation(endpoint="certificates")]),
+    ) as manager:
+        charm = manager.charm
+        charm._is_tls_available = lambda: False
+        charm._get_routes = lambda: {
+            ("app1", "ingress"): {
+                "routes": [
+                    {
+                        "prefix": "/app1",
+                        "service_name": "svc1",
+                        "port": 8080,
+                        "namespace": "model1",
+                        "strip_prefix": False,
+                    }
+                ]
+            }
+        }
+        charm._get_istio_ingress_route_configs = _config_with_443_listener
+
+        assert charm._get_normalized_ipa_routes() == []
+        assert charm._get_normalized_istio_routes() == ([], [])

@@ -98,6 +98,10 @@ from utils import (
     HTTPRoute,
     RefreshCerts,
     RouteInfo,
+    TLSAvailable,
+    TLSDisabled,
+    TLSPending,
+    TLSStatus,
     clear_conflicting_routes,
     deduplicate_grpc_routes,
     deduplicate_http_routes,
@@ -854,21 +858,36 @@ class IstioIngressCharm(CharmBase):
         """Return True if a TLS certificate is available (delivered over the certificates relation)."""
         return self._construct_gateway_tls_secret() is not None
 
+    def _is_tls_requested(self) -> bool:
+        """Return True if the operator asked for TLS by relating a certificate provider.
+
+        This reflects intent, independent of whether a certificate has been delivered yet.
+        """
+        return self.model.get_relation(CERTIFICATES_RELATION) is not None
+
+    def _get_tls_status(self) -> TLSStatus:
+        """Return the TLS status of the gateway, combining operator intent and availability."""
+        if self._is_tls_available():
+            return TLSAvailable(tls_secret_name=self._certificate_secret_name)
+        if self._is_tls_requested():
+            return TLSPending()
+        return TLSDisabled()
+
     def _get_normalized_istio_routes(self) -> Tuple[List[HTTPRoute],List[GRPCRoute]]:
         """Return the normalized Istio routes."""
-        is_tls_available = self._is_tls_available()
+        tls = self._get_tls_status()
         istio_ingress_route_configs = self._get_istio_ingress_route_configs()
         istio_http_routes = normalize_istio_ingress_route_http_routes(
-            istio_ingress_route_configs, is_tls_available, self.app.name
+            istio_ingress_route_configs, tls, self.app.name
         )
         istio_grpc_routes = normalize_istio_ingress_route_grpc_routes(
-            istio_ingress_route_configs, is_tls_available, self.app.name
+            istio_ingress_route_configs, tls, self.app.name
         )
         return istio_http_routes, istio_grpc_routes
 
     def _get_normalized_ipa_routes(self) -> List[HTTPRoute]:
         """Return the normalized IPA routes from both sources."""
-        return normalize_ipa_routes(self._get_routes(), self._is_tls_available(), self.app.name)
+        return normalize_ipa_routes(self._get_routes(), self._get_tls_status(), self.app.name)
 
     def _convert_to_jwt_rules(self, interface_jwt_rules: list) -> List[JWTRule]:
         """Convert interface JWTRule models to Istio CRD JWTRule models."""
@@ -1048,13 +1067,11 @@ class IstioIngressCharm(CharmBase):
         istio_ingress_route_configs = self._get_istio_ingress_route_configs()
 
         # Normalize data to common intermediate formats
-        tls_secret_name = self._certificate_secret_name if self._is_tls_available() else None
+        tls = self._get_tls_status()
 
         # Normalize listeners from both sources
-        ipa_listeners = normalize_ipa_listeners(tls_secret_name)
-        istio_listeners = normalize_istio_ingress_route_listeners(
-            istio_ingress_route_configs, tls_secret_name
-        )
+        ipa_listeners = normalize_ipa_listeners(tls)
+        istio_listeners = normalize_istio_ingress_route_listeners(istio_ingress_route_configs, tls)
 
         # Normalize routes from both sources
         ipa_http_routes = self._get_normalized_ipa_routes()
@@ -1064,7 +1081,7 @@ class IstioIngressCharm(CharmBase):
         listeners = ipa_listeners + istio_listeners
         http_routes = ipa_http_routes + istio_http_routes
         grpc_routes = istio_grpc_routes
-        if tls_secret_name is None:
+        if not isinstance(tls, TLSAvailable):
             listeners = without_port_443(listeners, port_of=lambda item: item["port"])
             http_routes = without_port_443(http_routes, port_of=lambda item: item["listener_port"])
             grpc_routes = without_port_443(grpc_routes, port_of=lambda item: item["listener_port"])
@@ -1261,15 +1278,18 @@ class IstioIngressCharm(CharmBase):
 
         (Should be called on the leader unit only.)
         """
-        if self._is_tls_available():
-            return
-
-        if self.model.get_relation(CERTIFICATES_RELATION):
-            event.add_status(MaintenanceStatus("Waiting for TLS certificate"))
-        elif self._is_port_443_requested():
-            event.add_status(
-                BlockedStatus("Port 443 requested but no TLS certificate provider related.")
-            )
+        match self._get_tls_status():
+            case TLSAvailable():
+                return
+            case TLSPending():
+                event.add_status(
+                    MaintenanceStatus("Waiting for TLS certificate; routes are not served until then")
+                )
+            case TLSDisabled():
+                if self._is_port_443_requested():
+                    event.add_status(
+                        BlockedStatus("Port 443 requested but no TLS certificate provider related.")
+                    )
 
     def _get_oauth_decisions_address(self) -> Optional[str]:
         """Retrieve the auth configuration decisions_address if it exists.
