@@ -26,7 +26,7 @@ from ops import ActiveStatus, BlockedStatus
 from ops.model import MaintenanceStatus
 
 from charm import BLOCKED_LISTENER_HOSTNAME, IstioIngressCharm
-from utils import GatewayListener
+from utils import GatewayListener, TLSAvailable, TLSDisabled, TLSPending
 
 
 def create_test_listeners(
@@ -890,19 +890,49 @@ def test_is_port_443_requested_false(istio_ingress_charm, istio_ingress_context)
         assert charm._is_port_443_requested() is False
 
 
-def test_is_tls_requested_follows_certificates_relation(istio_ingress_charm, istio_ingress_context):
+@pytest.mark.parametrize(
+    "relations, expected",
+    [
+        ([scenario.Relation(endpoint="certificates")], True),
+        ([], False),
+    ],
+)
+def test_is_tls_requested_follows_certificates_relation(
+    istio_ingress_charm, istio_ingress_context, relations, expected
+):
     """TLS is requested iff a certificates relation exists, regardless of cert availability."""
     with istio_ingress_context(
         istio_ingress_context.on.update_status(),
-        state=scenario.State(relations=[scenario.Relation(endpoint="certificates")]),
+        state=scenario.State(relations=relations),
     ) as manager:
-        assert manager.charm._is_tls_requested() is True
+        assert manager.charm._is_tls_requested() is expected
 
+
+@pytest.mark.parametrize(
+    "has_relation, is_tls_available, expected_type",
+    [
+        (False, False, TLSDisabled),
+        (True, False, TLSPending),
+        (True, True, TLSAvailable),
+    ],
+)
+def test_get_tls_status(
+    istio_ingress_charm, istio_ingress_context, has_relation, is_tls_available, expected_type
+):
+    """The TLS status combines operator intent (relation) with certificate availability."""
+    relations = [scenario.Relation(endpoint="certificates")] if has_relation else []
     with istio_ingress_context(
         istio_ingress_context.on.update_status(),
-        state=scenario.State(),
+        state=scenario.State(relations=relations),
     ) as manager:
-        assert manager.charm._is_tls_requested() is False
+        charm = manager.charm
+        charm._is_tls_available = lambda: is_tls_available
+
+        tls = charm._get_tls_status()
+
+        assert isinstance(tls, expected_type)
+        if isinstance(tls, TLSAvailable):
+            assert tls.tls_secret_name == charm._certificate_secret_name
 
 
 def test_normalized_routes_withheld_while_tls_pending(istio_ingress_charm, istio_ingress_context):

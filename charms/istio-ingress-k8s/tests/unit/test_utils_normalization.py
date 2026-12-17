@@ -3,6 +3,8 @@
 
 """Tests for utils.py normalization functions."""
 
+import dataclasses
+
 import pytest
 from charmlibs.interfaces.istio_ingress_route import (
     BackendRef as LibBackendRef,
@@ -34,10 +36,12 @@ from utils import (
     GatewayListener,
     GRPCRoute,
     HTTPRoute,
+    TLSAvailable,
+    TLSDisabled,
+    TLSPending,
     deduplicate_listeners,
     get_unauthenticated_paths,
     get_unauthenticated_paths_from_istio_ingress_route_configs,
-    is_tls_pending,
     normalize_ipa_listeners,
     normalize_ipa_routes,
     normalize_istio_ingress_route_grpc_routes,
@@ -49,9 +53,7 @@ from utils import (
 
 def test_normalize_ipa_listeners_without_tls():
     """Test normalizing IPA listeners without TLS creates single HTTP listener."""
-    tls_secret_name = None
-
-    listeners = normalize_ipa_listeners(tls_secret_name)
+    listeners = normalize_ipa_listeners(TLSDisabled())
 
     assert len(listeners) == 1
     assert listeners[0]["port"] == 80
@@ -62,9 +64,7 @@ def test_normalize_ipa_listeners_without_tls():
 
 def test_normalize_ipa_listeners_with_tls():
     """Test normalizing IPA listeners with TLS creates HTTP and HTTPS listeners."""
-    tls_secret_name = "my-tls-secret"
-
-    listeners = normalize_ipa_listeners(tls_secret_name)
+    listeners = normalize_ipa_listeners(TLSAvailable(tls_secret_name="my-tls-secret"))
 
     assert len(listeners) == 2
     http_listener = [listener for listener in listeners if listener["port"] == 80][0]
@@ -110,11 +110,7 @@ def test_normalize_istio_ingress_route_listeners_without_tls():
             )
         }
     }
-    tls_secret_name = None
-
-    listeners = normalize_istio_ingress_route_listeners(
-        istio_ingress_route_configs, tls_secret_name
-    )
+    listeners = normalize_istio_ingress_route_listeners(istio_ingress_route_configs, TLSDisabled())
 
     assert len(listeners) == 2
     http_listener_norm = [listener for listener in listeners if listener["port"] == 8080][0]
@@ -159,10 +155,8 @@ def test_normalize_istio_ingress_route_listeners_with_tls():
             )
         }
     }
-    tls_secret_name = "my-tls-secret"
-
     listeners = normalize_istio_ingress_route_listeners(
-        istio_ingress_route_configs, tls_secret_name
+        istio_ingress_route_configs, TLSAvailable(tls_secret_name="my-tls-secret")
     )
 
     # Should have 2 listeners converted to HTTPS: 8080 HTTPS, 9090 HTTPS
@@ -218,10 +212,10 @@ def test_normalize_ipa_routes_with_strip_prefix():
             ],
         }
     }
-    is_tls_enabled = False
+    tls = TLSDisabled()
     ingress_app_name = "istio-ingress-k8s"
 
-    http_routes = normalize_ipa_routes(ipa_relations, is_tls_enabled, ingress_app_name)
+    http_routes = normalize_ipa_routes(ipa_relations, tls, ingress_app_name)
 
     assert len(http_routes) == 1
     route = http_routes[0]
@@ -247,10 +241,10 @@ def test_normalize_ipa_routes_with_tls_creates_redirect():
             ],
         }
     }
-    is_tls_enabled = True
+    tls = TLSAvailable(tls_secret_name="my-tls-secret")
     ingress_app_name = "istio-ingress-k8s"
 
-    http_routes = normalize_ipa_routes(ipa_relations, is_tls_enabled, ingress_app_name)
+    http_routes = normalize_ipa_routes(ipa_relations, tls, ingress_app_name)
 
     # Should create 2 routes: HTTP redirect + HTTPS actual
     assert len(http_routes) == 2
@@ -312,14 +306,14 @@ def test_normalize_istio_ingress_route_http_and_grpc_routes():
             )
         }
     }
-    is_tls_enabled = False
+    tls = TLSDisabled()
     ingress_app_name = "istio-ingress-k8s"
 
     http_routes = normalize_istio_ingress_route_http_routes(
-        istio_ingress_route_configs, is_tls_enabled, ingress_app_name
+        istio_ingress_route_configs, tls, ingress_app_name
     )
     grpc_routes = normalize_istio_ingress_route_grpc_routes(
-        istio_ingress_route_configs, is_tls_enabled, ingress_app_name
+        istio_ingress_route_configs, tls, ingress_app_name
     )
 
     # Verify HTTP route conversion
@@ -529,39 +523,27 @@ def _istio_ingress_route_configs():
     }
 
 
-@pytest.mark.parametrize(
-    "is_tls_requested, is_tls_available, expected",
-    [
-        (False, False, False),
-        (False, True, False),
-        (True, False, True),
-        (True, True, False),
-    ],
-)
-def test_is_tls_pending(is_tls_requested, is_tls_available, expected):
-    """TLS is pending only when it is requested but not available."""
-    assert is_tls_pending(is_tls_requested, is_tls_available) is expected
+def test_tls_status_is_immutable():
+    """TLS status values are frozen, so they cannot be changed after construction."""
+    tls = TLSAvailable(tls_secret_name="secret")
+
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        tls.tls_secret_name = "other"  # type: ignore[misc]
 
 
-def test_routes_not_served_when_tls_requested_but_unavailable():
+def test_routes_not_served_when_tls_pending():
     """No route of any source is produced while TLS is requested but not available."""
     configs = _istio_ingress_route_configs()
 
-    assert normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=True) == []
-    assert (
-        normalize_istio_ingress_route_http_routes(configs, False, "ingress", is_tls_requested=True)
-        == []
-    )
-    assert (
-        normalize_istio_ingress_route_grpc_routes(configs, False, "ingress", is_tls_requested=True)
-        == []
-    )
+    assert normalize_ipa_routes(_ipa_relations(), TLSPending(), "ingress") == []
+    assert normalize_istio_ingress_route_http_routes(configs, TLSPending(), "ingress") == []
+    assert normalize_istio_ingress_route_grpc_routes(configs, TLSPending(), "ingress") == []
 
 
-def test_listeners_not_opened_when_tls_requested_but_unavailable():
+def test_listeners_not_opened_when_tls_pending():
     """No istio-ingress-route listener is produced while TLS is requested but not available."""
     listeners = normalize_istio_ingress_route_listeners(
-        _istio_ingress_route_configs(), tls_secret_name=None, is_tls_requested=True
+        _istio_ingress_route_configs(), TLSPending()
     )
 
     assert listeners == []
@@ -572,43 +554,37 @@ def test_tls_pending_logs_warning(caplog):
     import logging
 
     with caplog.at_level(logging.WARNING, logger="utils"):
-        normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=True)
+        normalize_ipa_routes(_ipa_relations(), TLSPending(), "ingress")
 
     assert "TLS requested but not available" in caplog.text
 
 
-def test_routes_served_as_https_when_tls_requested_and_available():
+def test_routes_served_as_https_when_tls_available():
     """Once the certificate is available, routes are served over HTTPS."""
     configs = _istio_ingress_route_configs()
+    tls = TLSAvailable(tls_secret_name="secret")
 
-    ipa_routes = normalize_ipa_routes(_ipa_relations(), True, "ingress", is_tls_requested=True)
-    http_routes = normalize_istio_ingress_route_http_routes(
-        configs, True, "ingress", is_tls_requested=True
-    )
-    grpc_routes = normalize_istio_ingress_route_grpc_routes(
-        configs, True, "ingress", is_tls_requested=True
-    )
-    listeners = normalize_istio_ingress_route_listeners(
-        configs, tls_secret_name="secret", is_tls_requested=True
-    )
+    ipa_routes = normalize_ipa_routes(_ipa_relations(), tls, "ingress")
+    http_routes = normalize_istio_ingress_route_http_routes(configs, tls, "ingress")
+    grpc_routes = normalize_istio_ingress_route_grpc_routes(configs, tls, "ingress")
+    listeners = normalize_istio_ingress_route_listeners(configs, tls)
 
     # IPA: HTTP->HTTPS redirect on 80 plus the HTTPS route on 443
     assert [r["listener_protocol"] for r in ipa_routes] == ["HTTP", "HTTPS"]
     assert all(r["listener_protocol"] == "HTTPS" for r in http_routes + grpc_routes)
     assert all(lst["gateway_protocol"] == "HTTPS" for lst in listeners)
+    assert all(lst["tls_secret_name"] == "secret" for lst in listeners)
     assert len(http_routes) == 1
     assert len(grpc_routes) == 1
     assert len(listeners) == 2
 
 
-def test_routes_served_as_http_when_tls_not_requested():
+def test_routes_served_as_http_when_tls_disabled():
     """Without a TLS request, plaintext routes are still served as before."""
     configs = _istio_ingress_route_configs()
 
-    ipa_routes = normalize_ipa_routes(_ipa_relations(), False, "ingress", is_tls_requested=False)
-    http_routes = normalize_istio_ingress_route_http_routes(
-        configs, False, "ingress", is_tls_requested=False
-    )
+    ipa_routes = normalize_ipa_routes(_ipa_relations(), TLSDisabled(), "ingress")
+    http_routes = normalize_istio_ingress_route_http_routes(configs, TLSDisabled(), "ingress")
 
     assert [r["listener_protocol"] for r in ipa_routes] == ["HTTP"]
     assert [r["listener_protocol"] for r in http_routes] == ["HTTP"]
