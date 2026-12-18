@@ -95,7 +95,7 @@ resources:
   envoy-gateway-image:
     type: oci-image
     description: Envoy Gateway controller OCI image
-    upstream-source: docker.io/envoyproxy/gateway:v1.7.0
+    upstream-source: docker.io/envoyproxy/gateway@sha256:66bfa45b557aeb086223064261d51dfb983fe962f35f821f8135e67e1b1a981f  # renovate: oci-image tag: v1.7.0
 
 parts:
   charm:

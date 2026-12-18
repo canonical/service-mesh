@@ -95,4 +95,4 @@ resources:
   kiali-image:
     type: oci-image
     description: Kiali OCI image
-    upstream-source: docker.io/ubuntu/kiali:2.3.0-24.04_stable
+    upstream-source: docker.io/ubuntu/kiali@sha256:97435f3f3f1c9ebc91c0881772c6c0e52965ccd1a34129a805976f8298fe41e5  # renovate: oci-image tag: 2.3.0-24.04_stable

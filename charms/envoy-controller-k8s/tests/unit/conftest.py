@@ -3,14 +3,12 @@
 
 import base64
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import ops
 import pytest
 import scenario
-import yaml
 from lightkube.models.meta_v1 import ObjectMeta
 from lightkube.resources.core_v1 import Secret
 
@@ -37,14 +35,8 @@ CA_PEM = "CAPEM"
 CERT_PEM = "CERTPEM"
 KEY_PEM = "KEYPEM"
 
-# Version reported by `envoy-gateway version`, derived from the image tag in
-# charmcraft.yaml so the default can't drift from the packed resource.
-_CHARMCRAFT = yaml.safe_load(
-    (Path(__file__).parent.parent.parent / "charmcraft.yaml").read_text()
-)
-_ENVOY_GATEWAY_TAG = _CHARMCRAFT["resources"]["envoy-gateway-image"][
-    "upstream-source"
-].rsplit(":", 1)[-1]
+# Version reported by `envoy-gateway version`, keep in sync with charmcraft.yaml.
+_ENVOY_GATEWAY_TAG = "v1.7.0"
 DEFAULT_ENVOY_GATEWAY_VERSION_OUT = f"ENVOY_GATEWAY_VERSION: {_ENVOY_GATEWAY_TAG}\n"
 
 # The certgen-issued control-plane Secret, as lightkube returns it: a TLS Secret

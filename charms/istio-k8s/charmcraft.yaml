@@ -143,4 +143,4 @@ resources:
   metrics-proxy-image:
     type: oci-image
     description: Metrics Proxy OCI image
-    upstream-source: docker.io/ubuntu/metrics-proxy:0.1-26.04_edge
+    upstream-source: docker.io/ubuntu/metrics-proxy@sha256:8ee33f38f69c8262577cd2a49816019b29fc1c0fa560ea7f4b42c1487ee26323  # renovate: oci-image tag: 0.1-26.04_edge
