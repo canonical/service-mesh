@@ -81,11 +81,3 @@ config:
       description: >
         Add this charm's model to the service mesh. 
         All charms in this model will automatically be added to the mesh.
-    ready-timeout:
-      type: int
-      default: 100
-      description: >
-        The maximum time (in seconds) to wait for the waypoint deployment to be 
-        ready. This applies specifically to the deployment created for the Istio 
-        waypoint controller. If the deployment does not become ready within this time, 
-        charm will go into error state.

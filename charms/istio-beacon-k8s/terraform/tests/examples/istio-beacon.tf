@@ -66,8 +66,6 @@ module "istio_beacon" {
     # Add entire model to the service mesh (default: false)
     model-on-mesh = false
 
-    # Timeout for waypoint deployment readiness in seconds (default: 100)
-    ready-timeout = 100
   }
 
   # Optional: constraints
