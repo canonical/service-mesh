@@ -1,0 +1,100 @@
+# Rock for [Envoy](https://github.com/envoyproxy/envoy/blob/main/distribution/docker/Dockerfile-envoy).
+#  The rock ships the release `envoy` binary at /usr/local/bin/envoy, the upstream default config
+#  at /etc/envoy/envoy.yaml, and CA certificates; the `envoy` Pebble service starts Envoy with it.
+name: envoy
+summary: Envoy proxy in a rock
+description: "Envoy is a cloud-native high-performance edge, middle, and service proxy."
+version: "1.40.2"
+base: ubuntu@24.04
+build-base: ubuntu@24.04
+
+platforms:
+  amd64:
+
+services:
+  envoy:
+    command: /usr/local/bin/envoy [ -c /etc/envoy/envoy.yaml ]
+    override: replace
+    startup: enabled
+
+run-user: _daemon_
+entrypoint-service: envoy
+
+parts:
+  # Bazelisk is a drop-in `bazel` launcher that resolves the bazel version pinned in
+  # envoy's .bazelversion. It is staged for the envoy part's build (see `after` below)
+  # and kept out of the final image with `prime`. The per-arch selectors pick the
+  # artifact that runs on the build host: https://forum.snapcraft.io/t/platforms-and-architectures/36758
+  bazelisk:
+    plugin: dump
+    source:
+      - on amd64: https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64
+      - on arm64: https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-arm64
+      - else: fail
+    source-type: file
+    override-build: |
+      set -eux
+      # GitHub release downloads are not executable: expose bazelisk as `bazel`
+      install -D -m0755 "bazelisk-linux-${CRAFT_ARCH_BUILD_ON}" "${CRAFT_PART_INSTALL}/usr/local/bin/bazel"
+    prime:
+      - -*
+  envoy:
+    plugin: nil
+    source: https://github.com/envoyproxy/envoy
+    source-type: git
+    source-tag: "v1.40.2"
+    after: [bazelisk]
+    build-packages:
+      - build-essential
+      - ca-certificates
+      - git
+      - libxml2  # provides libxml2.so.2 (SONAME dropped in 26.04) for the prebuilt ld.lld in envoy's LLVM toolchain
+      - python3
+      - unzip
+      - zip
+    build-environment:
+      # `bazel` is the bazelisk staged by the `bazelisk` part (see `after`)
+      - PATH: ${CRAFT_STAGE}/usr/local/bin:${PATH}
+    override-build: |
+      set -eux
+
+      # Stamp the release commit as upstream distributions do; bazel/get_workspace_status
+      # prefers SOURCE_VERSION over git state, so --version reports the tag revision.
+      git rev-parse HEAD > SOURCE_VERSION
+
+      bazel build -c opt //source/exe:envoy-static.stripped
+
+      # Install the build outputs at their build locations; `organize` below
+      # places them at their image paths.
+      install -D -m0755 bazel-bin/source/exe/envoy-static.stripped "${CRAFT_PART_INSTALL}/source/exe/envoy-static.stripped"
+      install -D -m0644 configs/envoyproxy_io_proxy.yaml "${CRAFT_PART_INSTALL}/configs/envoyproxy_io_proxy.yaml"
+      install -D -m0644 VERSION.txt "${CRAFT_PART_INSTALL}/VERSION.txt"
+    organize:
+      source/exe/envoy-static.stripped: usr/local/bin/envoy
+      configs/envoyproxy_io_proxy.yaml: etc/envoy/envoy.yaml
+      VERSION.txt: etc/envoy/VERSION.txt
+    # The envoy service reads /etc/envoy, and the consuming charm pushes config
+    # and certs there through Pebble: own the directory as _daemon_ (584792)
+    # with least privilege. Files keep their built modes; the binary stays
+    # root-owned.
+    permissions:
+      - {path: etc/envoy, owner: 584792, group: 584792, mode: "750"}
+      - {path: etc/envoy/*, owner: 584792, group: 584792}
+  # Mirrors the packages the upstream envoy image installs (ca-certificates tzdata in
+  # distribution/docker/Dockerfile-envoy); ca-certificates is covered by the ca-certs part below.
+  stage-dependency-packages:
+    plugin: nil
+    stage-packages:
+      - tzdata
+  ca-certs:
+    plugin: nil
+    overlay-packages: [ca-certificates]
+  deb-security-manifest:
+    plugin: make
+    source: https://github.com/canonical/rocks-security-manifest
+    source-type: git
+    source-branch: main
+    # The manifest must run after every part that stages debs or overlay
+    # packages, so the package database is complete when it runs.
+    after: [stage-dependency-packages, ca-certs]
+    override-prime: gen_manifest
