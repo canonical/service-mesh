@@ -264,18 +264,27 @@ class IstioCoreCharm(ops.CharmBase):
         # Check CNI DaemonSet
         cni_status = self._check_daemonset_ready(
             "istio-cni-node",
-            "Istio CNI not ready. Possible platform mismatch. Check charm config.",
+            "Istio CNI not ready; see debug-log",
+            log_hint="possible platform mismatch or image pull backoff; check charm config and pod status",
         )
         if cni_status:
             statuses.append(cni_status)
 
         # Check ztunnel DaemonSet
-        ztunnel_status = self._check_daemonset_ready("ztunnel", "Istio ztunnel not ready.")
+        ztunnel_status = self._check_daemonset_ready(
+            "ztunnel",
+            "Istio ztunnel not ready.",
+            log_hint="possible image pull backoff or scheduling issue; check pod status",
+        )
         if ztunnel_status:
             statuses.append(ztunnel_status)
 
         # Check istiod Deployment
-        istiod_status = self._check_deployment_ready("istiod", "Istio istiod not ready.")
+        istiod_status = self._check_deployment_ready(
+            "istiod",
+            "Istio istiod not ready.",
+            log_hint="possible image pull backoff or scheduling issue; check pod status",
+        )
         if istiod_status:
             statuses.append(istiod_status)
 
@@ -285,28 +294,54 @@ class IstioCoreCharm(ops.CharmBase):
 
         return statuses
 
-    def _check_daemonset_ready(self, name: str, message: str) -> ops.StatusBase | None:
-        """Check if a DaemonSet is ready. Returns BlockedStatus if not ready, None otherwise."""
+    @staticmethod
+    def _check_workload_ready(
+        name: str,
+        message: str,
+        desired: int | None,
+        ready: int,
+        log_hint: str | None = None,
+    ) -> ops.StatusBase | None:
+        """Return WaitingStatus and log a warning when a workload has unready pods."""
+        if desired and desired > 0 and ready < desired:
+            hint = f" ({log_hint})" if log_hint else ""
+            LOGGER.warning(f"{name} not ready ({ready}/{desired} ready){hint}")
+            return ops.WaitingStatus(message)
+        return None
+
+    def _check_daemonset_ready(
+        self, name: str, message: str, log_hint: str | None = None
+    ) -> ops.StatusBase | None:
+        """Check if a DaemonSet is ready. Returns WaitingStatus if not ready, None otherwise."""
         try:
             ds = self.lightkube_client.get(DaemonSet, name=name, namespace=self.model.name)
             if ds.status:
-                desired = ds.status.desiredNumberScheduled or 0
-                ready = ds.status.numberReady or 0
-                if desired > 0 and ready < desired:
-                    return ops.WaitingStatus(message)
+                return self._check_workload_ready(
+                    name,
+                    message,
+                    ds.status.desiredNumberScheduled,
+                    ds.status.numberReady or 0,
+                    log_hint=log_hint,
+                )
         except Exception as e:
             LOGGER.error(f"Failed to check {name} status: {e}")
         return None
 
-    def _check_deployment_ready(self, name: str, message: str) -> ops.StatusBase | None:
-        """Check if a Deployment is ready. Returns BlockedStatus if not ready, None otherwise."""
+    def _check_deployment_ready(
+        self, name: str, message: str, log_hint: str | None = None
+    ) -> ops.StatusBase | None:
+        """Check if a Deployment is ready. Returns WaitingStatus if not ready, None otherwise."""
         try:
             deploy = self.lightkube_client.get(Deployment, name=name, namespace=self.model.name)
             if deploy.status:
                 desired = deploy.spec.replicas if deploy.spec else 0
-                ready = deploy.status.readyReplicas or 0
-                if desired and ready < desired:
-                    return ops.WaitingStatus(message)
+                return self._check_workload_ready(
+                    name,
+                    message,
+                    desired,
+                    deploy.status.readyReplicas or 0,
+                    log_hint=log_hint,
+                )
         except Exception as e:
             LOGGER.error(f"Failed to check {name} status: {e}")
         return None
