@@ -1,14 +1,14 @@
 # Copyright 2025 Canonical Ltd.
 # See LICENSE file for licensing details.
 
-# pyright: reportInvalidTypeForm=false, reportCallIssue=false
-# AuthorizationPolicy is created via create_namespaced_resource(); pydantic from_ alias.
+# pyright: reportCallIssue=false
+# AuthorizationPolicy spec model uses pydantic from_ alias.
 
 """Istio policy resource builder."""
 
 import hashlib
 import logging
-from typing import List, Union
+from typing import List, Optional, Union
 
 import pydantic
 from lightkube.models.meta_v1 import ObjectMeta
@@ -87,7 +87,7 @@ def _build_source_rule(source_app_name: str, source_namespace: str) -> From:
     )
 
 
-def _build_unit_policy(app_name, model_name, policy) -> AuthorizationPolicy:
+def _build_unit_policy(app_name, model_name, policy) -> Optional[AuthorizationPolicy]:
     """Build an L4 authorization policy for a unit-targeted MeshPolicy."""
     valid_unit_policy = not any(
         endpoint.methods or endpoint.paths or endpoint.hosts for endpoint in policy.endpoints
@@ -177,9 +177,9 @@ def _build_app_policy(app_name, model_name, policy) -> AuthorizationPolicy:
 
 def build_policy_resources_istio(
     app_name: str, model_name: str, policies: list
-) -> Union[LightkubeResourcesList, List[None]]:
+) -> Union[LightkubeResourcesList, List[Optional[AuthorizationPolicy]]]:
     """Build the required authorization policy resources for Istio service mesh."""
-    authorization_policies = [None] * len(policies)
+    authorization_policies: List[Optional[AuthorizationPolicy]] = [None] * len(policies)
     for i, policy in enumerate(policies):
         if policy.target_type == PolicyTargetType.unit:
             authorization_policies[i] = _build_unit_policy(app_name, model_name, policy)

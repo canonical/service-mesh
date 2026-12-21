@@ -3,7 +3,7 @@
 
 # pyright: reportAttributeAccessIssue=false, reportOptionalIterable=false
 # pyright: reportOperatorIssue=false, reportReturnType=false
-# pyright: reportInvalidTypeForm=false, reportArgumentType=false
+# pyright: reportArgumentType=false
 # Lightkube generic resource types and create_namespaced_resource() lack proper type stubs.
 
 """Resource managers for Kubernetes manifests and mesh policies."""
