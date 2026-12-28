@@ -6,6 +6,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import pytest
 from conftest import _make_api_error
 from lightkube.models.meta_v1 import OwnerReference
 from scenario import Container, Context, State
@@ -58,13 +59,20 @@ class TestBuildResources:
         assert rb.subjects[0].namespace == "m"
 
     def test_build_crd_resources(self):
-        """All seven bundled Tailscale CRDs should be loaded."""
+        """Every CRD manifest in the CRD directory should be loaded."""
         crds = build_crd_resources()
-        assert len(crds) == 7
-        names = {c.metadata.name for c in crds}
-        assert "connectors.tailscale.com" in names
-        assert "proxygroups.tailscale.com" in names
+        assert {c.metadata.name for c in crds} == {
+            "connectors.tailscale.com",
+            "proxygroups.tailscale.com",
+        }
         assert all(type(c).__name__ == "CustomResourceDefinition" for c in crds)
+
+    def test_build_crd_resources_raises_when_none_packed(self, crds_dir):
+        """A charm packed without CRDs must fail rather than GC the deployed ones."""
+        for manifest in crds_dir.glob("*.yaml"):
+            manifest.unlink()
+        with pytest.raises(FileNotFoundError):
+            build_crd_resources()
 
 
 class TestNamespaceOwnerReference:

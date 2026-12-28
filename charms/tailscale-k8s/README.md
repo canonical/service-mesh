@@ -140,7 +140,13 @@ is namespace-scoped), so the charm deletes it on removal and additionally sets
 an `ownerReference` to the model Namespace, letting Kubernetes garbage-collect
 it if the model is destroyed (including `--force`, which skips charm hooks).
 
-CRDs (connectors, dnsconfigs, proxyclasses, proxygrouppolicies, proxygroups, recorders, tailnets) are installed by the charm from bundled manifests before the operator starts. They are intentionally **not** deleted on charm removal, to avoid cascading deletes of user-created ProxyGroups/Connectors.
+CRDs (connectors, dnsconfigs, peerrelays, proxyclasses, proxygrouppolicies, proxygroups, recorders, tailnets) are installed by the charm before the operator starts. They are intentionally **not** deleted on charm removal, to avoid cascading deletes of user-created ProxyGroups/Connectors.
+
+The CRD manifests are not kept in this repository. The `tailscale-crds` part in
+`charmcraft.yaml` fetches them from the upstream
+[tailscale/tailscale](https://github.com/tailscale/tailscale) source when the
+charm is packed. When updating `tailscale-operator-image`, set the version in that
+part's `source` to the matching upstream release.
 
 ## Teardown order (important)
 
