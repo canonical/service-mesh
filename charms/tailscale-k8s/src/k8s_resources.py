@@ -10,8 +10,8 @@ KubernetesResourceManager (see charm.py); this module only *describes* them.
 Two resource groups (KRM scopes) are managed:
 - "operator-resources": ServiceAccount/Role/RoleBinding 'proxies' + the
   'tailscale' IngressClass.
-- "crds": the Tailscale CRDs (connectors, dnsconfigs, proxyclasses,
-  proxygrouppolicies, proxygroups, recorders, tailnets), loaded from src/crds/.
+- "crds": the upstream Tailscale CRDs, loaded from src/crds/. They are not in the
+  repository: the tailscale-crds part in charmcraft.yaml fetches them at pack time.
 """
 
 import logging
@@ -172,10 +172,18 @@ def build_operator_resources(
 
 
 def build_crd_resources() -> list:
-    """Load the Tailscale CRDs bundled in src/crds/ as lightkube resources."""
+    """Load the Tailscale CRDs packed in src/crds/ as lightkube resources.
+
+    Raises:
+        FileNotFoundError: If the charm was packed without any CRD manifests.
+            Reconciling an empty list would garbage-collect the CRDs already in
+            the cluster, cascading to every user-created custom resource.
+    """
     resources = []
     for crd_file in sorted(CRDS_DIR.glob("*.yaml")):
         resources.extend(codecs.load_all_yaml(crd_file.read_text()))
+    if not resources:
+        raise FileNotFoundError(f"No Tailscale CRD manifests found in {CRDS_DIR}")
     return resources
 
 

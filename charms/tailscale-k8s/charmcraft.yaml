@@ -37,6 +37,18 @@ parts:
     source: .
     stage:
       - icon.svg
+  # The Tailscale CRDs are not vendored: this part fetches the upstream source at pack
+  # time and keeps only the CRD manifests, placed where the charm loads them from
+  # (CRDS_DIR in src/k8s_resources.py). Upstream does not publish them as a standalone
+  # release asset. Keep the version in sync with tailscale-operator-image below.
+  tailscale-crds:
+    plugin: dump
+    source: https://github.com/tailscale/tailscale/archive/refs/tags/v1.104.7.tar.gz
+    source-type: tar
+    organize:
+      cmd/k8s-operator/deploy/crds/*.yaml: src/crds/
+    stage:
+      - src/crds
 
 containers:
   tailscale-operator:

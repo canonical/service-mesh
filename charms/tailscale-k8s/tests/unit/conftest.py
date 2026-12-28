@@ -20,6 +20,37 @@ def _make_api_error(code: int = 404):
     return mock_error
 
 
+CRD_TEMPLATE = """\
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: {plural}.tailscale.com
+spec:
+  group: tailscale.com
+  names:
+    kind: {kind}
+    plural: {plural}
+  scope: Cluster
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+"""
+
+
+@pytest.fixture(autouse=True)
+def crds_dir(tmp_path):
+    """Point the charm at stub CRDs; the real ones are only fetched at pack time."""
+    for kind, plural in (("Connector", "connectors"), ("ProxyGroup", "proxygroups")):
+        manifest = CRD_TEMPLATE.format(kind=kind, plural=plural)
+        (tmp_path / f"tailscale.com_{plural}.yaml").write_text(manifest)
+    with patch("k8s_resources.CRDS_DIR", tmp_path):
+        yield tmp_path
+
+
 @pytest.fixture()
 def tailscale_context():
     """Create a scenario Context with K8s API calls mocked to return 404 (no existing operator)."""
